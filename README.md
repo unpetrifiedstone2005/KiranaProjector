@@ -27,7 +27,7 @@
 
 ---
 
-## Problem
+## Problem - RazorPay SaaS problem
 
 Small kirana stores carry hundreds of SKUs but reorder by guesswork. They run out of fast movers such as milk and Maggi, and they over-stock slow sellers that tie up cash. Affordable tools that turn historical sales into demand forecasts and reorder decisions are rare.
 
