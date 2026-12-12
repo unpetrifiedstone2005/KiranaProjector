@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import KpiCards from '../components/KpiCards.jsx';
 import ReorderTable from '../components/ReorderTable.jsx';
 import ForecastChart from '../components/ForecastChart.jsx';
-import { ErrorState, Spinner } from '../components/Feedback.jsx';
+import { ErrorState, Skeleton } from '../components/Feedback.jsx';
 import { analyticsApi } from '../api/analytics.js';
 import { productsApi } from '../api/products.js';
 import { useAsync } from '../hooks/useAsync.js';
@@ -31,7 +31,7 @@ export default function DashboardPage() {
   }, [festival, refreshKey]);
 
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
-  if (!data) return <Spinner label="Crunching your inventory..." />;
+  if (!data) return <Skeleton />;
 
   // Default chart SKU: the most urgent reorder item, otherwise the first product
   const selectedId = chartProductId ?? data.reorders[0]?._id ?? data.products[0]?._id;
