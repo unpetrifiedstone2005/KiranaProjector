@@ -382,20 +382,28 @@ Client (`client/src/`, React Testing Library + jsdom, API mocked):
 
 ## AI-assisted development and the Code0 log
 
-This project was built with AI assistance. **Claude** (Anthropic) was used to plan the phases and write most of the initial code, tests and documentation; I reviewed the code, ran and debugged it locally (MongoDB Atlas setup, Windows-specific issues), and made the product decisions. The **Code0 (CodeZero) VS Code extension** was then used to extend and polish the app. Its saved task plans are in `.code0/tasks/`.
+This project was built with AI assistance. I used **Claude** (Anthropic) to plan the build in phases and to write most of the initial backend, frontend, tests and documentation. I ran everything locally, set up MongoDB Atlas, debugged the Windows-specific problems (environment files, disk space, line endings, Git), and decided what to build next. I then used the **Code0 (CodeZero) VS Code extension** to extend and polish the app.
 
-> _Draft based on the work done; review each row and edit it to match exactly what happened._
+### How I used Code0
 
-| # | Activity | What I asked Code0 | Outcome | What I checked / corrected | Files touched |
-|---|---|---|---|---|---|
-| 1 | UI polish | Replace the dashboard spinner with skeleton placeholders; show tables as stacked cards on mobile | Done in plan mode, limited to the named files | Ran the build and client tests; confirmed staff still can't see edit buttons | `Feedback.jsx`, `DashboardPage.jsx`, `ReorderTable.jsx`, `ProductTable.jsx` |
-| 2 | Theming | A warm "kirana ledger" light theme, then a dark mode | Light theme worked, but it broke dark mode (light header, white buttons) | Found the cause (hard-coded light colours); re-prompted to scope every dark rule under `.dark` and list hard-coded colours first; checked both modes | `index.css`, `index.html`, `Layout.jsx`, `KpiCards.jsx` |
-| 3 | Login page | A Sign in / Set up shop switch, with tests | Done, tests added | Checked setup can't be used once a shop exists | `LoginPage.jsx`, `LoginPage.test.jsx` |
-| 4 | Password management | Token-version sessions, owner reset of staff passwords, a recovery script, and server tests | Implemented as specified; reviewed the token-version check | Later replaced the in-app "change password" with an emailed "Forgot password?" link | `User.js`, `auth.js`, `authService.js`, `userController.js`, `UsersPage.jsx`, `resetPassword.js`, tests |
-| 5 | Working with the tool | (Lessons from the session) | Code0 first read an outdated checkout and **stopped to ask** instead of inventing missing files; plan mode **blocked a command** that wasn't in the approved plan (it also had a mistyped path) | Pointed Code0 at the right folder and refreshed its index; ran build/tests myself | — |
+I worked in Code0's plan mode: one change per request, review the plan, approve it, then run the build and tests myself before committing. Every request set the same rules: only touch the files I name, don't change props, API calls or data flow, keep existing labels and aria-labels (the tests rely on them), add no packages, and run no terminal commands. Each approved plan is recorded in [`.code0/tasks/`](.code0/tasks/):
 
-**Reflection.** _Example: Code0 worked best with narrow prompts that named exact files and listed what must not change (labels, props, data flow); broad requests such as "make it look better" changed too much. Its index can go stale when several copies of a project exist, so I learned to confirm which folder it was reading first. Plan mode was useful as a safety net: approving a plan before edits, and running tests myself after each step, caught the dark-mode regression early._
+| # | Code0 plan (log) | What I asked | Result | What I checked or changed |
+|---|---|---|---|---|
+| 1 | [`6b1d7e6d`](.code0/tasks/6b1d7e6dcefa7ecc4366e5ab.md) | Replace the dashboard's first-load spinner with skeleton placeholders (4 KPI cards and a 5-row table) without changing behaviour | Added a reusable `Skeleton` component and used it on the dashboard | Ran the build and client tests; the other pages still use the existing `Spinner` |
+| 2 | [`6b1d860b`](.code0/tasks/6b1d860ba25f3964b64a0980.md) | A warm "kirana ledger" light theme: new fonts, warm neutrals, a turmeric accent, limited to four files | Light theme restyled | It broke dark mode (light header, invisible nav text, white buttons), which led to plan 3 |
+| 3 | [`6b1d871d`](.code0/tasks/6b1d871d64032c3550532532.md) | Fix dark mode in `index.css` only, as a warm "kirana at night" palette, covering every hard-coded light surface, without changing light mode | Dark palette replaced; dark-only overrides added for the header, buttons, inputs, tables and chart | Checked every page in both modes; light mode unchanged |
+| 4 | [`6b1d8f61`](.code0/tasks/6b1d8f6164032c355053299f.md) | Server: sign out other devices via a token version, a change-password endpoint, owner reset of staff passwords, a recovery script, and tests | All three tasks done: endpoints, `npm run reset-password` script, `passwords.test.js` | Reviewed the token-version check (it must not break existing logins); ran the server tests |
+| 5 | [`6b1d9399`](.code0/tasks/6b1d9399cefa7ecc4366f0e4.md) | Client: API helpers, a change-password dialog in the user menu, an owner "Reset password" dialog on the Users page | Done | Later I decided your own password should only change through an emailed "Forgot password?" link, so I removed the in-app dialog and its endpoint and kept the owner reset |
+| 6 | [`6b1d94b7`](.code0/tasks/6b1d94b7d7eb80308e122a61.md) | Tests for the change-password dialog, and README updates for password management | Done | The dialog and its tests were removed with plan 5's dialog; I deleted the leftover files and updated the README |
+| 7 | [`6b1d9676`](.code0/tasks/6b1d9676d7eb80308e122b15.md) | A Sign in / Set up shop switch on the login page, limited to `LoginPage.jsx` and its test | Done, with updated tests | Checked "Set up shop" shows a message instead of creating an account once the shop exists |
 
+### What I learned
+
+- **Plan mode worked as a safety net.** Once, Code0 tried to run a command that wasn't in the approved plan (`Set-Location` with a mistyped project path); it was blocked. From then on, my requests said "run no terminal commands", and I ran the build and tests myself.
+- **Check what the tool is reading.** At one point Code0 reported that `Layout.jsx` had no sign-out button and `UsersPage.jsx` didn't exist. It was reading an older copy of the project, and it **stopped to ask** rather than inventing the files. I removed the old copies, refreshed its index and redid the affected work.
+- **Narrow requests beat broad ones.** Naming exact files and listing what must not change gave clean results; the broad light-theme change is the one that broke dark mode.
+- **AI changes still need review.** Running the full test suite before each commit caught regressions, and reading the diffs caught dead code left behind after I changed direction (plans 5 and 6).
 ---
 
 **Author:** Arya Duttagupta · unpetrifiedstone2005
