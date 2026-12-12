@@ -1,0 +1,301 @@
+# KiranaProjector: Smart Inventory & Demand Forecasting
+
+> A MERN application that tells a kirana store owner **what to reorder, how much, and when**, using an explainable statistical forecast built from the store's own sales history.
+
+![KiranaProjector dashboard](docs/dashboard.png)
+
+---
+
+## Table of contents
+
+1. [Problem](#problem)
+2. [Features](#features)
+3. [Tech stack](#tech-stack)
+4. [Architecture](#architecture)
+5. [The forecasting engine](#the-forecasting-engine)
+6. [Getting started](#getting-started)
+7. [Importing real data](#importing-real-data)
+8. [API reference](#api-reference)
+9. [Testing](#testing)
+10. [Design decisions](#design-decisions)
+11. [Known limitations](#known-limitations)
+12. [Future improvements](#future-improvements)
+13. [Development log: Code0 VS Code extension](#development-log-code0-vs-code-extension)
+
+---
+
+## Problem
+
+Small kirana stores carry hundreds of SKUs but reorder by guesswork. They run out of fast movers such as milk and Maggi, and they over-stock slow sellers that tie up cash. Affordable tools that turn historical sales into demand forecasts and reorder decisions are rare.
+
+**KiranaProjector** lets the owner manage SKUs, log daily sales, and get:
+
+- a **7-day demand forecast** per SKU (with weekend patterns and a festival toggle)
+- **days of stock remaining**, **safety stock** and **reorder point**
+- a **reorder list sorted by urgency**, with the exact quantity to order
+
+## Features
+
+| Area | What it does |
+|---|---|
+| **SKU management** | Create, edit and delete products (name, SKU code, category, unit, stock, cost/selling price, supplier lead time, seasonal flag). Search by name/SKU, filter by category and by stock status (*Stockout Risk*, *Healthy*, *Overstocked*). |
+| **Sales logging** | **Daily sales sheet**: every product on one screen; type the day's quantities and save them together (all-or-nothing, Enter jumps to the next row). Or log a **single sale**. Stock is decremented **atomically** and can never go below zero, even with concurrent requests. Price is snapshotted at sale time. |
+| **CSV import** | Import **products** (create/update by SKU code) and **sales history** from Excel or billing-app exports. Every row is validated first; any error means nothing is imported, and you get the line numbers. Flexible headers (`SKU`, `Qty`, `MRP`, `Bill Date`…), ₹/comma-formatted numbers, DD-MM-YYYY dates. Re-uploading never double-counts. |
+| **Forecast & reorder engine** | Weighted moving average, learned weekend multiplier, festival boost, safety stock, reorder point, order-up-to quantity, and four-way classification. Pure Node.js, no Python service. |
+| **Dashboard** | KPI cards (Total SKUs, Critical alerts, Overstocked, Inventory value), a reorder table with **Mark Restocked**, and a Recharts chart of 14 days of actual sales vs. 7 days of forecast. |
+| **Festival mode** | One header toggle re-forecasts the whole app (×1.5 for seasonal SKUs, ×1.15 for everything else). |
+| **Seed data** | 15 real Indian kirana SKUs with 45 days of synthetic Poisson-distributed sales, including weekend spikes, trends and deliberately overstocked items. |
+
+## Tech stack
+
+- **Database:** MongoDB + Mongoose 9
+- **Backend:** Node.js (ES modules), Express 5, Zod 4 (validation), centralised error middleware
+- **Frontend:** React 19 (Vite), Tailwind CSS v4, Recharts, Lucide icons, React Router, Axios
+- **Testing:** Vitest, Supertest, mongodb-memory-server
+
+## Architecture
+
+```
+┌──────────────────────── client (React + Vite) ────────────────────────┐
+│ pages/        Dashboard · Inventory · Sales · Import                   │
+│ components/   KpiCards · ReorderTable · ForecastChart · ProductTable … │
+│ hooks/        useAsync · useDebounce · useFestival · useToast          │
+│ api/          axios instance + products / sales / analytics modules    │
+└───────────────────────────────┬────────────────────────────────────────┘
+                                │ JSON over HTTP  (/api/*)
+┌───────────────────────────────▼──────── server (Express 5) ────────────┐
+│ routes/       URL → validate(schema) → controller                      │
+│ middleware/   validate (Zod) · errorHandler · notFound                 │
+│ controllers/  HTTP concerns only: read req.validated, shape responses  │
+│ services/     forecastService (maths) · importService (CSV import)     │
+│ models/       Product · Sale (Mongoose schemas, indexes, virtuals)     │
+│ utils/        ApiError · store-timezone date helpers · CSV parser      │
+└───────────────────────────────┬────────────────────────────────────────┘
+                                │ Mongoose
+                        ┌───────▼───────┐
+                        │   MongoDB     │  products · sales
+                        └───────────────┘
+```
+
+**Request lifecycle:** `route → validate middleware (Zod) → controller → service/model → JSON response`. Any thrown error goes to the single `errorHandler`, which converts it to one consistent shape.
+
+### Project structure
+
+```
+kiranaprojector/
+├── package.json              # root scripts: install:all, dev, seed, test
+├── docs/dashboard.png
+├── server/
+│   ├── app.js                # builds the Express app (imported by tests)
+│   ├── server.js             # connects DB, starts listening, graceful shutdown
+│   ├── seed.js               # 15 SKUs × 45 days of realistic sales
+│   ├── config/               # db.js, constants.js (categories, units, statuses)
+│   ├── models/               # Product.js, Sale.js
+│   ├── services/             # forecastService.js, importService.js
+│   ├── controllers/          # product, sale, analytics, import
+│   ├── routes/               # index + one router per resource
+│   ├── middleware/           # validate.js, errorHandler.js
+│   ├── validators/           # Zod schemas
+│   ├── utils/                # ApiError.js, dates.js, csv.js
+│   └── tests/                # unit + API tests, helpers/testDb.js
+└── client/
+    └── src/
+        ├── api/  components/  hooks/  pages/  utils/
+        └── App.jsx · main.jsx · index.css
+```
+
+## The forecasting engine
+
+`server/services/forecastService.js` is deliberately **explainable**: every number shown in the UI can be traced to one formula. The maths is in pure functions, which are unit-tested without a database.
+
+For each SKU, using the last **30 complete days** (today is excluded because it is only partly over):
+
+| Step | Formula | Why |
+|---|---|---|
+| 1. Daily series | units sold per day, zero-filled, starting no earlier than the product's `createdAt` | Missing days are real zero-sale days; new SKUs aren't diluted by fake zeros |
+| 2. **Weighted moving average** | `WMA = Σ(wᵢ·qᵢ) / Σwᵢ`, with `w = 2` for the last 7 days and `1` otherwise | Reacts to recent change without over-reacting to one day |
+| 3. **Weekend multiplier** | `k = avg(weekend) / avg(weekday)` learned per SKU, clamped to [0.7, 2.5]; `weekday = 7/(5+2k)`, `weekend = 7k/(5+2k)` | Snacks and cold drinks spike on weekends, atta barely does. The indices average to exactly 1, so the weekly total isn't inflated |
+| 4. **Festival boost** | ×1.5 for `isSeasonal` SKUs, ×1.15 for others (toggle) | Configurable seasonal uplift |
+| 5. 7-day forecast | `forecast(day) = WMA × index(day) × boost` | Day-by-day shape for the chart |
+| 6. **Days of stock** | `DOS = currentStock / d̄` (d̄ = mean of the forecast) | How long the shelf lasts |
+| 7. **Safety stock** | `SS = Z × σ × √L` with `Z = 1.65` | Buffer for demand variability over the lead time, ≈95% service level |
+| 8. **Reorder point** | `ROP = d̄ × L + SS` | Reorder when stock falls to this level |
+| 9. **Recommended qty** | `ceil(d̄ × (L + 7) + SS − currentStock)` | Order up to lead time + one week of selling |
+
+**Classification** (checked in this order):
+
+| Status | Rule |
+|---|---|
+| `CRITICAL_STOCKOUT` | `DOS < lead time` (a stockout happens even if you order now), or stock = 0 with demand |
+| `REORDER_SOON` | `stock ≤ ROP + 2 days of demand` |
+| `OVERSTOCKED` | `DOS > 45 days`, or stock with zero demand (only once there are ≥7 days of history) |
+| `HEALTHY` | everything else |
+
+All tunable parameters live in `FORECAST_CONFIG` and are exposed at `GET /api/analytics/config`.
+
+## Getting started
+
+### Prerequisites
+
+- Node.js **20+**
+- MongoDB: a local install (Community Server) **or** a free MongoDB Atlas cluster
+
+### 1. Configure environment
+
+```bash
+cp server/.env.example server/.env      # Windows: copy server\.env.example server\.env
+cp client/.env.example client/.env
+```
+
+`server/.env`:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `PORT` | `5000` | API port |
+| `MONGO_URI` | `mongodb://127.0.0.1:27017/kiranaprojector` | For Atlas: `mongodb+srv://<user>:<pass>@<cluster>.mongodb.net/kiranaiq?retryWrites=true&w=majority`. Keep `/kiranaprojector` in it, or Mongoose uses the `test` database |
+| `NODE_ENV` | `development` | |
+| `CLIENT_ORIGIN` | `http://localhost:5173` | CORS allow-list |
+| `STORE_TIMEZONE` | `Asia/Kolkata` | Decides which calendar day a sale belongs to |
+| `MONGO_TEST_URI` | *(unset)* | Optional test DB; name must contain `test` |
+
+`client/.env`: `VITE_API_BASE_URL=http://localhost:5000/api`
+
+### 2. Install, seed, run
+
+```bash
+npm run install:all   # root + server + client
+npm run seed          # wipes and loads 15 SKUs + 45 days of sales
+npm run dev           # API on :5000, frontend on :5173
+```
+
+Open **http://localhost:5173**. Health check: http://localhost:5000/api/health.
+
+> The seed is deterministic (fixed PRNG seed), so every run gives the same data: 3 critical, 3 reorder-soon, 3 overstocked and 6 healthy SKUs.
+
+### Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `MONGO_URI is not set` | `server/.env` is missing (on Windows, check it isn't saved as `.env.txt`) |
+| `Cannot find package 'dotenv'` / `'vite' is not recognized` | Run `npm install` inside `server/` or `client/` |
+| Atlas timeout / `bad auth` | Add your IP under *Network Access*; URL-encode special characters in the password (`@` → `%40`) |
+| `querySrv ECONNREFUSED` | DNS issue: switch DNS to 8.8.8.8, or use the non-SRV (`mongodb://`) connection string |
+
+## Importing real data
+
+The seed is synthetic. To run KiranaProjector on a real shop's data, open **Import** in the app:
+
+1. **Products CSV**: `skuCode, name, category, unit, currentStock, costPrice, sellingPrice` (+ optional `leadTimeDays`, `isSeasonal`). New SKU codes are created; existing ones are updated.
+2. **Sales CSV**: `date, skuCode, quantity` (+ optional `unitPrice`, defaulting to the product's selling price). This is history only: it feeds the forecast but **does not change current stock**, because stock is today's shelf count.
+
+Each card has a **Download sample CSV** button. The sales sample is generated for the last 30 days at download time, so importing both samples immediately produces live forecasts for three new SKUs.
+
+How it behaves:
+
+- **All-or-nothing:** every row is validated first; any invalid row means nothing is written, and the response lists `{ row, field, message }` (row = line number in the file).
+- **Lenient parsing for real exports:** header aliases (`SKU`, `Item Code`, `Qty`, `MRP`, `Bill Date`…), `₹1,250`-style numbers, `YYYY-MM-DD` / `DD-MM-YYYY` / `DD/MM/YYYY` dates, unit aliases (`pcs`, `pkt` → pack, `ltr` → L). Impossible dates (31-02-2026) are rejected rather than rolled over.
+- **Idempotent sales import:** rows for the same SKU + day are summed, and existing sales for those days are replaced, so re-uploading a file never double-counts.
+- **History counts immediately:** importing older sales moves the product's `createdAt` back to the first imported day, so the forecast uses the whole imported history.
+- Limits: 2 MB / 20,000 rows per file; sales no older than 730 days.
+
+For day-to-day use, the **Daily sales sheet** (Sales → Daily sheet) is the fastest way to keep data flowing: one row per product, type quantities, save once.
+
+## API reference
+
+Base URL: `/api`. Every response uses one envelope:
+
+```jsonc
+// success
+{ "success": true, "data": { ... }, "meta": { ... } }
+// error
+{ "success": false, "error": { "code": "INSUFFICIENT_STOCK", "message": "...", "details": [{ "location": "body", "field": "quantity", "message": "..." }] } }
+```
+
+| Method | Endpoint | Description | Success | Errors |
+|---|---|---|---|---|
+| GET | `/health` | API + DB status | 200 | 503 |
+| GET | `/products?search=&category=&stockStatus=&festival=` | List with forecast attached. `stockStatus`: `stockout_risk` \| `healthy` \| `overstocked` | 200 | 400 |
+| POST | `/products` | Create | 201 + `Location` | 400, 409 `DUPLICATE_KEY` |
+| GET | `/products/:id` | One product + forecast | 200 | 400, 404 |
+| PATCH | `/products/:id` | Partial update | 200 | 400, 404, 409 |
+| DELETE | `/products/:id` | Delete product **and its sales** | 200 | 404 |
+| POST | `/products/:id/restock` | `{ quantity? }`; omitted → engine's recommended qty | 200 | 404, 409 `NO_RESTOCK_NEEDED` |
+| GET | `/sales?productId=&from=&to=&page=&limit=` | Paginated, newest first | 200 | 400 |
+| POST | `/sales/bulk` | Daily sheet: `{ date?, items: [{ productId, quantity }] }`, all-or-nothing | 201 | 400, 409 `BULK_SALE_FAILED` (details carry `productId`) |
+| POST | `/import/products` | Body: CSV text (`Content-Type: text/csv`); upsert by SKU | 200 | 400 (row errors), 413 |
+| POST | `/import/sales` | Body: CSV text; historical sales, idempotent per SKU + day | 200 | 400 (row errors), 413 |
+| POST | `/sales` | `{ productId, quantity, date? }` (date `YYYY-MM-DD`, defaults to today) | 201 | 400, 404, 409 `INSUFFICIENT_STOCK` |
+| GET | `/analytics/summary?festival=` | KPI cards | 200 | 400 |
+| GET | `/analytics/reorders?festival=` | SKUs needing reorder, most urgent first | 200 | 400 |
+| GET | `/analytics/forecast/:id?festival=` | 14 days actual + 7 days forecast + metrics | 200 | 400, 404 |
+| GET | `/analytics/config` | Forecast model parameters | 200 | — |
+
+## Testing
+
+```bash
+npm test                          # server + client
+npm test --prefix server          # server only
+npm run test:unit --prefix server # forecasting maths only (no DB needed)
+```
+
+API tests need a MongoDB. They use **`MONGO_TEST_URI`** if set; otherwise the same server as **`MONGO_URI`** (local or Atlas) with a separate database named `<your db>_test`, which is dropped when the tests finish; and only if neither is set, an in-memory MongoDB from `mongodb-memory-server`. For the in-memory option, npm may first ask you to approve its install script: `npm install-scripts approve mongodb-memory-server`. As a safety guard, the suite refuses to run against a database whose name does not contain `test`.
+
+**What's covered**
+
+- `tests/forecastService.test.js` (27 tests, pure): WMA weighting, standard deviation, learned weekend ratio (including clamping and fallbacks), day indices summing to a 7-day week, festival multipliers, every classification branch, hand-calculated ROP / safety stock / order quantity, zero-demand and short-history edge cases, urgency sorting.
+- `tests/importValidation.test.js` (14 tests, pure): CSV quoting/CRLF/BOM handling, header aliases, flexible and impossible dates, messy-value normalisation, row-numbered errors, duplicate SKUs, summing repeated sales rows, unknown SKUs, the history window.
+- `tests/import.test.js` (real Express + MongoDB): daily sheet saves and merges, **all-or-nothing rollback** when one item is short, product upsert, sales import that leaves stock untouched yet feeds the forecast, **re-import without double-counting**, row errors importing nothing.
+- `tests/api.test.js` (real Express + MongoDB): CRUD, validation details, duplicate SKUs, partial updates that don't reset fields, the price rule on PATCH, regex-safe search, status filtering, cascading delete, stock deduction, overselling refused with stock untouched, **concurrent sales never pushing stock below zero**, date validation, pagination, recommended/explicit restock, KPI counts, reorder ordering, chart shape, festival effect, 404 / malformed-JSON handling.
+- `client/src/utils/format.test.js`: INR formatting with Indian grouping, ∞ days, UTC-safe dates.
+
+## Design decisions
+
+- **Atomic stock decrement.** A sale runs `findOneAndUpdate({ _id, currentStock: { $gte: qty } }, { $inc: { currentStock: -qty } })`, so the check and the write happen in one operation. A "read → check in JS → save" flow would let two simultaneous sales both pass. Multi-document transactions need a replica set, so if inserting the Sale fails afterwards, a compensating `$inc` restores the stock.
+- **Status is computed, not stored.** Forecast status depends on time, recent sales and the festival toggle; storing it would make it stale. Products are forecast on read with **one aggregation for all SKUs** (no N+1 queries).
+- **Date-only semantics in the store's timezone.** Sales are stored at 00:00 UTC of the calendar day in `Asia/Kolkata`, so a sale at 01:00 IST lands on the right day and grouping by day is exact.
+- **Validation in layers.** Zod validates the shape at the edge (`req.validated`, unknown keys rejected); Mongoose enforces invariants such as `sellingPrice ≥ costPrice`, which must hold even for partial updates; the client validates again only for instant feedback.
+- **Zod 4 and `.partial()`.** Defaults are applied only on create, because Zod 4 applies defaults even inside `.partial()`, which would silently reset `currentStock` on a PATCH.
+- **Express 5** forwards async errors to the error middleware natively, so there are no try/catch wrappers in controllers.
+- **Thin controllers, fat service.** All maths sits in `forecastService.js` as pure functions, which is why it can be unit-tested without a database.
+- **Frontend data layer.** An axios interceptor normalises errors; `useAsync` ignores stale responses and keeps previous data during reloads; Context holds only truly global state (festival mode, toasts).
+
+## Known limitations
+
+- **No trend component:** WMA lags a sustained rise or fall. Holt's double exponential smoothing would fix this.
+- **Only weekly seasonality is learned.** Annual patterns (summer drinks, Diwali) rely on the manual festival toggle, since 45 days of data cannot reveal a yearly cycle.
+- **Safety stock assumes a fixed lead time** and roughly normal daily demand; real supplier delays vary.
+- **σ is measured on raw daily sales,** so the weekday/weekend swing counts as variability. This slightly over-sizes safety stock (the safe direction).
+- **Whole units only:** loose goods sold by weight (e.g. 0.5 kg sugar) aren't supported.
+- **Seed history doesn't reconcile with current stock:** stock is treated as today's count; past restocks aren't recorded.
+- **CSV import is synchronous:** fine for a shop's files (up to 20,000 rows); very large imports would need a background job.
+- **Restocks aren't logged** as purchase records, so there's no purchase history or supplier ledger.
+- **No authentication or multi-store support:** single-tenant by design for this assignment.
+- **Bundle size:** the client bundle is ~790 KB (mostly Recharts); route-level code splitting would reduce it.
+
+## Future improvements
+
+- Holt-Winters forecasting with backtesting (MAPE per SKU) to choose the model automatically
+- Purchase orders and a restock ledger, with supplier lead-time tracking
+- Auth (JWT) and multi-store tenancy
+- Direct integrations with billing software (no CSV export step); WhatsApp/SMS low-stock alerts
+- Expiry tracking for dairy and other perishables
+
+---
+
+## Development log: Code0 VS Code extension
+
+> *Template: fill in 3–5 concrete activities where you used the Code0 VS Code extension while building this project.*
+
+| # | Activity | What I asked / did | Outcome | Files touched |
+|---|---|---|---|---|
+| 1 | _e.g. Scaffolding_ | _…_ | _…_ | _…_ |
+| 2 | _e.g. Debugging_ | _…_ | _…_ | _…_ |
+| 3 | _e.g. Writing tests_ | _…_ | _…_ | _…_ |
+| 4 | _(optional)_ | | | |
+| 5 | _(optional)_ | | | |
+
+**Reflection.** _What worked well with Code0, where you had to step in or correct it, and what you would do differently._
+
+---
+
+**Author:** _Your name_ · _GitHub / LinkedIn_
