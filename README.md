@@ -2,7 +2,9 @@
 
 > A MERN application that tells a kirana store owner **what to reorder, how much, and when**, using an explainable statistical forecast built from the store's own sales history.
 
-![KiranaProjector dashboard](docs/dashboard.png?)
+![KiranaProjector dashboard](docs/dashboard.png)
+
+**Live demo:** _add link after deployment_ · **Demo logins:** see [Getting started](#2-install-seed-run)
 
 ---
 
@@ -15,12 +17,13 @@
 5. [The forecasting engine](#the-forecasting-engine)
 6. [Getting started](#getting-started)
 7. [Importing real data](#importing-real-data)
-8. [API reference](#api-reference)
-9. [Testing](#testing)
-10. [Design decisions](#design-decisions)
-11. [Known limitations](#known-limitations)
-12. [Future improvements](#future-improvements)
-13. [Development log: Code0 VS Code extension](#development-log-code0-vs-code-extension)
+8. [Accounts, roles and passwords](#accounts-roles-and-passwords)
+9. [API reference](#api-reference)
+10. [Testing](#testing)
+11. [Design decisions](#design-decisions)
+12. [Known limitations](#known-limitations)
+13. [Future improvements](#future-improvements)
+14. [AI-assisted development and the Code0 log](#ai-assisted-development-and-the-code0-log)
 
 ---
 
@@ -39,44 +42,49 @@ Small kirana stores carry hundreds of SKUs but reorder by guesswork. They run ou
 | Area | What it does |
 |---|---|
 | **SKU management** | Create, edit and delete products (name, SKU code, category, unit, stock, cost/selling price, supplier lead time, seasonal flag). Search by name/SKU, filter by category and by stock status (*Stockout Risk*, *Healthy*, *Overstocked*). |
-| **Sales logging** | **Daily sales sheet**: every product on one screen; type the day's quantities and save them together (all-or-nothing, Enter jumps to the next row). Or log a **single sale**. Stock is decremented **atomically** and can never go below zero, even with concurrent requests. Price is snapshotted at sale time. |
+| **Sales logging** | **Daily sales sheet**: every product on one screen; type the day's quantities and save them together (all-or-nothing, Enter jumps to the next row, over-stock warnings while typing). Or log a **single sale**. Stock is decremented **atomically** and can never go below zero, even with concurrent requests. Price is snapshotted at sale time. |
 | **CSV import** | Import **products** (create/update by SKU code) and **sales history** from Excel or billing-app exports. Every row is validated first; any error means nothing is imported, and you get the line numbers. Flexible headers (`SKU`, `Qty`, `MRP`, `Bill Date`…), ₹/comma-formatted numbers, DD-MM-YYYY dates. Re-uploading never double-counts. |
 | **Forecast & reorder engine** | Weighted moving average, learned weekend multiplier, festival boost, safety stock, reorder point, order-up-to quantity, and four-way classification. Pure Node.js, no Python service. |
 | **Dashboard** | KPI cards (Total SKUs, Critical alerts, Overstocked, Inventory value), a reorder table with **Mark Restocked**, and a Recharts chart of 14 days of actual sales vs. 7 days of forecast. |
-| **Login & roles** | JWT in an **httpOnly cookie**, bcrypt-hashed passwords, first-run owner setup, owner password resets for staff, a logged-out **"Forgot password?"** email link, **owner** and **staff** roles enforced on the server, login rate limiting, and an owner-only Users page. |
+| **Accounts & roles** | Login with a JWT in an **httpOnly cookie**, bcrypt-hashed passwords, first-run **"Set up shop"** for the owner, **owner** and **staff** roles enforced on the server, an owner-only **Users** page, login rate limiting. |
+| **Password recovery** | Logged-out **"Forgot password?"** sends a one-time reset link (30 minutes, single use); owners can reset a staff member's password; a command-line recovery for a locked-out owner. |
+| **Look & feel** | Warm "kirana ledger" light theme and a "kirana at night" dark mode (toggle in the header, remembered per browser), responsive tables, loading skeletons. |
 | **Festival mode** | One header toggle re-forecasts the whole app (×1.5 for seasonal SKUs, ×1.15 for everything else). |
-| **Seed data** | 15 real Indian kirana SKUs with 45 days of synthetic Poisson-distributed sales, including weekend spikes, trends and deliberately overstocked items. |
+| **Seed data** | 15 real Indian kirana SKUs with 45 days of synthetic Poisson-distributed sales, including weekend spikes, trends and deliberately overstocked items, plus demo owner and staff logins. |
 
 ## Tech stack
 
-- **Database:** MongoDB + Mongoose 9
-- **Backend:** Node.js (ES modules), Express 5, Zod 4 (validation), centralised error middleware, JWT (`jsonwebtoken`) + `bcryptjs` + `cookie-parser`, CORS allow-list with credentials
+- **Database:** MongoDB (local or Atlas) + Mongoose 9
+- **Backend:** Node.js (ES modules), Express 5, Zod 4 (validation), centralised error middleware, JWT (`jsonwebtoken`), `bcryptjs`, `cookie-parser`, CORS allow-list with credentials, `nodemailer` for reset emails
 - **Frontend:** React 19 (Vite), Tailwind CSS v4, Recharts, Lucide icons, React Router, Axios
-- **Testing:** Vitest, Supertest, mongodb-memory-server
+- **Testing:** Vitest, Supertest, mongodb-memory-server (server); React Testing Library + jsdom (client)
 
 ## Architecture
 
 ```
-┌──────────────────────── client (React + Vite) ────────────────────────┐
-│ pages/        Login · Dashboard · Inventory · Sales · Import · Users   │
-│ components/   KpiCards · ReorderTable · ForecastChart · ProductTable … │
-│ hooks/        useAuth · useAsync · useDebounce · useFestival · useToast│
-│ api/          axios instance + products / sales / analytics modules    │
-└───────────────────────────────┬────────────────────────────────────────┘
-                                │ JSON over HTTP  (/api/*)
-┌───────────────────────────────▼──────── server (Express 5) ────────────┐
-│ routes/       URL → validate(schema) → controller                      │
-│ middleware/   auth (requireAuth/requireRole) · rateLimit · validate ·  │
-│               errorHandler · notFound                                  │
-│ controllers/  HTTP concerns only: read req.validated, shape responses  │
-│ services/     forecastService (maths) · importService (CSV import)     │
-│ models/       Product · Sale · User (schemas, indexes, virtuals)       │
-│ utils/        ApiError · store-timezone date helpers · CSV parser      │
-└───────────────────────────────┬────────────────────────────────────────┘
-                                │ Mongoose
-                        ┌───────▼───────┐
-                        │   MongoDB     │  products · sales
-                        └───────────────┘
+┌──────────────────────── client (React + Vite) ─────────────────────────┐
+│ pages/        Login · ForgotPassword · ResetPassword · Dashboard ·      │
+│               Inventory · Sales · Import · Users                        │
+│ components/   Layout · RequireAuth · KpiCards · ReorderTable ·          │
+│               ForecastChart · ProductTable · DailySalesSheet · …        │
+│ hooks/        useAuth · useAsync · useDebounce · useFestival · useToast │
+│ api/          axios instance (cookies, error normalising) + modules     │
+└────────────────────────────────┬────────────────────────────────────────┘
+                                 │ JSON / CSV over HTTP  (/api/*)
+┌────────────────────────────────▼──────── server (Express 5) ────────────┐
+│ app.js        CORS allow-list · cookie parser · JSON body · routes      │
+│ routes/       URL → requireAuth / requireRole → validate → controller   │
+│ middleware/   auth · rateLimit · validate (Zod) · errorHandler          │
+│ controllers/  HTTP concerns only: read req.validated, shape responses   │
+│ services/     forecastService (maths) · importService (CSV) ·           │
+│               authService (JWT, cookies) · mailService (reset emails)   │
+│ models/       Product · Sale · User                                     │
+│ utils/        ApiError · store-timezone dates · CSV parser              │
+└────────────────────────────────┬────────────────────────────────────────┘
+                                 │ Mongoose
+                         ┌───────▼───────┐
+                         │   MongoDB     │  products · sales · users
+                         └───────────────┘
 ```
 
 **Request lifecycle:** `CORS → cookie parser → route → requireAuth / requireRole → validate (Zod) → controller → service/model → JSON response`. Any thrown error goes to the single `errorHandler`, which converts it to one consistent shape.
@@ -89,21 +97,22 @@ kiranaprojector/
 ├── docs/dashboard.png
 ├── server/
 │   ├── app.js                # builds the Express app (imported by tests)
-│   ├── server.js             # connects DB, starts listening, graceful shutdown
-│   ├── seed.js               # 15 SKUs × 45 days of realistic sales
-│   ├── config/               # db.js, constants.js (categories, units, statuses)
-│   ├── models/               # Product.js, Sale.js
-│   ├── services/             # forecastService.js, importService.js
-│   ├── controllers/          # product, sale, analytics, import
-│   ├── routes/               # index + one router per resource
-│   ├── middleware/           # validate.js, errorHandler.js
+│   ├── server.js             # checks JWT_SECRET, connects DB, starts listening, graceful shutdown
+│   ├── seed.js               # 15 SKUs × 45 days of sales + demo logins
+│   ├── scripts/              # resetPassword.js (owner recovery)
+│   ├── config/               # db.js, constants.js (categories, units, statuses, roles)
+│   ├── models/               # Product.js, Sale.js, User.js
+│   ├── services/             # forecastService, importService, authService, mailService
+│   ├── controllers/          # product, sale, analytics, import, auth, user
+│   ├── routes/               # index (access rules) + one router per resource
+│   ├── middleware/           # auth.js, rateLimit.js, validate.js, errorHandler.js
 │   ├── validators/           # Zod schemas
 │   ├── utils/                # ApiError.js, dates.js, csv.js
 │   └── tests/                # unit + API tests, helpers/testDb.js
 └── client/
     └── src/
         ├── api/  components/  hooks/  pages/  utils/
-        └── App.jsx · main.jsx · index.css
+        └── App.jsx · main.jsx · index.css (theme tokens, light + dark)
 ```
 
 ## The forecasting engine
@@ -144,47 +153,62 @@ All tunable parameters live in `FORECAST_CONFIG` and are exposed at `GET /api/an
 
 ### 1. Configure environment
 
-```bash
-cp server/.env.example server/.env      # Windows: copy server\.env.example server\.env
-cp client/.env.example client/.env
+Create **`server/.env`** (it is git-ignored and must never be committed):
+
+```dotenv
+PORT=5000
+# Local:  mongodb://127.0.0.1:27017/kiranaprojector
+# Atlas:  mongodb+srv://<user>:<password>@<cluster>.mongodb.net/kiranaprojector?retryWrites=true&w=majority
+MONGO_URI=mongodb://127.0.0.1:27017/kiranaprojector
+NODE_ENV=development
+CLIENT_ORIGIN=http://localhost:5173
+STORE_TIMEZONE=Asia/Kolkata
+# Required. Generate: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+JWT_SECRET=<long random string>
 ```
 
-`server/.env`:
+Create **`client/.env`** from the example:
+
+```bash
+cp client/.env.example client/.env      # Windows: copy client\.env.example client\.env
+```
+
+> ⚠️ The database name in `MONGO_URI` must **not** end in `_test`. The test suite uses `<your db>_test` and wipes it; if the app uses that database too, your accounts and data disappear after every test run.
+
+All server variables:
 
 | Variable | Default | Notes |
 |---|---|---|
 | `PORT` | `5000` | API port |
-| `MONGO_URI` | `mongodb://127.0.0.1:27017/kiranaprojector` | For Atlas: `mongodb+srv://<user>:<pass>@<cluster>.mongodb.net/kiranaiq?retryWrites=true&w=majority`. Keep `/kiranaprojector` in it, or Mongoose uses the `test` database |
-| `NODE_ENV` | `development` | |
+| `MONGO_URI` | *(required)* | Keep the database name (`/kiranaprojector`) before the `?`, or Mongoose uses a database called `test`. URL-encode special characters in the password (`@` → `%40`) |
+| `NODE_ENV` | `development` | `production` switches cookies to `SameSite=None; Secure` |
 | `CLIENT_ORIGIN` | `http://localhost:5173` | CORS allow-list; comma-separate several origins (e.g. local + deployed frontend). No trailing slash |
-| `APP_URL` | first `CLIENT_ORIGIN` | Frontend address used in password-reset links |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | *(unset)* | Email settings for reset links (e.g. Gmail with an app password, port 587). If unset, the link is printed in the server terminal instead, which is fine for local development |
-| `JWT_SECRET` | *(required)* | Long random string used to sign login tokens. The server refuses to start without it. Generate one: `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
+| `JWT_SECRET` | *(required)* | Signs login tokens. The server refuses to start without it (and requires ≥ 32 characters in production) |
 | `JWT_EXPIRES_IN` | `7d` | Login lifetime |
-| `SEED_OWNER_PASSWORD` / `SEED_STAFF_PASSWORD` | `owner12345` / `staff12345` | Passwords for the demo logins created by the seed |
 | `STORE_TIMEZONE` | `Asia/Kolkata` | Decides which calendar day a sale belongs to |
-| `MONGO_TEST_URI` | *(unset)* | Optional test DB; name must contain `test` |
-
-`client/.env`: `VITE_API_BASE_URL=http://localhost:5000/api`
+| `APP_URL` | first `CLIENT_ORIGIN` | Frontend address used in password-reset links |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | *(unset)* | Email settings for reset links (e.g. Gmail with an app password, port 587). If unset, the link is printed in the server terminal, which is fine for local development |
+| `SEED_OWNER_PASSWORD` / `SEED_STAFF_PASSWORD` | `owner12345` / `staff12345` | Passwords for the demo logins created by the seed |
+| `MONGO_TEST_URI` | *(unset)* | Optional explicit test database; its name must contain `test` |
 
 ### 2. Install, seed, run
 
 ```bash
 npm run install:all   # root + server + client
-npm run seed          # wipes and loads 15 SKUs + 45 days of sales
+npm run seed          # wipes and loads 15 SKUs + 45 days of sales; adds demo logins if there are no users
 npm run dev           # API on :5000, frontend on :5173
 ```
 
-Open **http://localhost:5173** and sign in. Health check: http://localhost:5000/api/health.
+Open **http://localhost:5173** (use `localhost`, not `127.0.0.1`, so the login cookie matches `CLIENT_ORIGIN`) and sign in. Health check: http://localhost:5000/api/health.
 
-**Demo logins** (created by `npm run seed` only when the database has no users yet):
+**Demo logins** (created by `npm run seed` only when the database has no users yet, so re-seeding never resets real accounts):
 
 | Role | Email | Password | Can do |
 |---|---|---|---|
 | Owner | `owner@kiranaprojector.local` | `owner12345` | Everything: products, imports, users |
 | Staff | `staff@kiranaprojector.local` | `staff12345` | View stock and dashboard, log sales, mark deliveries |
 
-On an empty database without seeding, the login page turns into a **first-run setup** form that creates the owner account.
+On an empty database without seeding, the login page opens on **Set up shop**, which creates the owner account.
 
 > The seed is deterministic (fixed PRNG seed), so every run gives the same data: 3 critical, 3 reorder-soon, 3 overstocked and 6 healthy SKUs.
 
@@ -192,14 +216,21 @@ On an empty database without seeding, the login page turns into a **first-run se
 
 | Symptom | Fix |
 |---|---|
-| `MONGO_URI is not set` | `server/.env` is missing (on Windows, check it isn't saved as `.env.txt`) |
-| `Cannot find package 'dotenv'` / `'vite' is not recognized` | Run `npm install` inside `server/` or `client/` |
-| Atlas timeout / `bad auth` | Add your IP under *Network Access*; URL-encode special characters in the password (`@` → `%40`) |
+| `MONGO_URI is not set` / `JWT_SECRET is not set` | `server/.env` is missing or incomplete (on Windows, check it isn't saved as `.env.txt`) |
+| `Cannot find package …` / `'vite' is not recognized` | Run `npm install` inside `server/` or `client/` (or `npm run install:all`) |
+| Atlas timeout / `bad auth` | Add your IP under *Network Access*; URL-encode special characters in the password |
 | `querySrv ECONNREFUSED` | DNS issue: switch DNS to 8.8.8.8, or use the non-SRV (`mongodb://`) connection string |
+| `Invalid namespace specified: /…` | Double slash in `MONGO_URI` (`.net//kiranaprojector`); use a single `/` |
+| Accounts vanish / "Set up shop" appears again after `npm test` | `MONGO_URI` points at a `…_test` database; rename it (see the warning above) and re-seed |
+| Login succeeds but bounces back to the login page | Open the app at `http://localhost:5173` and make `CLIENT_ORIGIN` match it exactly |
+| "Too many failed logins" | 5 wrong attempts lock that email for 15 minutes; restarting the server clears it |
+| No password-reset email | Without SMTP settings, the link is printed in the server terminal (`[mail] …`) |
+| Seeded data not visible in Compass | Open the database named in the server's `MongoDB connected: …` line, then refresh |
+| `ENOSPC` while testing | Only happens with the in-memory test database download; free disk space or set `MONGO_URI` so tests use your MongoDB |
 
 ## Importing real data
 
-The seed is synthetic. To run KiranaProjector on a real shop's data, open **Import** in the app:
+The seed is synthetic. To run KiranaProjector on a real shop's data, open **Import** in the app (owner only):
 
 1. **Products CSV**: `skuCode, name, category, unit, currentStock, costPrice, sellingPrice` (+ optional `leadTimeDays`, `isSeasonal`). New SKU codes are created; existing ones are updated.
 2. **Sales CSV**: `date, skuCode, quantity` (+ optional `unitPrice`, defaulting to the product's selling price). This is history only: it feeds the forecast but **does not change current stock**, because stock is today's shelf count.
@@ -216,9 +247,27 @@ How it behaves:
 
 For day-to-day use, the **Daily sales sheet** (Sales → Daily sheet) is the fastest way to keep data flowing: one row per product, type quantities, save once.
 
+## Accounts, roles and passwords
+
+| | Owner | Staff |
+|---|---|---|
+| View dashboard, stock, forecasts | ✓ | ✓ |
+| Log sales, mark deliveries (restock) | ✓ | ✓ |
+| Add / edit / delete products | ✓ | — |
+| CSV import | ✓ | — |
+| Manage accounts (Users page) | ✓ | — |
+
+- **First run:** with no accounts, the login page opens on **Set up shop**, which creates the owner. After that, there is no open sign-up: the owner creates staff accounts on the Users page.
+- **Forgot password (logged out):** "Forgot password?" on the sign-in form emails a one-time link. It works once, expires after 30 minutes, and resetting signs out every session. The reply is the same whether or not the email has an account. In development without SMTP, the link is printed in the server terminal.
+- **Owner resets a staff password:** Users page → **Reset password**; the staff member is signed out everywhere and signs in with the new password.
+- **Locked-out owner:** run from `server/`:
+  ```bash
+  npm run reset-password -- owner@yourshop.in newpassword123
+  ```
+
 ## API reference
 
-Base URL: `/api`. All routes except `/health`, `/auth/setup-status`, `/auth/setup`, `/auth/login`, and `/auth/logout` need a login (httpOnly cookie, or `Authorization: Bearer <token>` for API clients). **Owner-only:** creating/editing/deleting products, `/import/*`, `/users/*`. Missing login → `401 UNAUTHENTICATED`; wrong role → `403 FORBIDDEN`.
+Base URL: `/api`. All routes except `/health`, `/auth/setup-status`, `/auth/setup`, `/auth/login`, `/auth/logout`, `/auth/forgot-password` and `/auth/reset-password` need a login (httpOnly cookie, or `Authorization: Bearer <token>` for API clients). **Owner-only:** creating/editing/deleting products, `/import/*`, `/users/*`. Missing login → `401 UNAUTHENTICATED`; wrong role → `403 FORBIDDEN`.
 
 Every response uses one envelope:
 
@@ -240,19 +289,19 @@ Every response uses one envelope:
 | POST | `/auth/forgot-password` | `{ email }`; emails a one-time reset link (30 min). Same reply whether or not the email exists | 200 | 400, 429 `TOO_MANY_ATTEMPTS` |
 | POST | `/auth/reset-password` | `{ token, newPassword }`; sets a new password from the emailed link and signs out all sessions | 200 | 400 `INVALID_OR_EXPIRED_TOKEN` |
 | GET / POST | `/users` | List / create accounts *(owner)* | 200 / 201 | 403, 409 |
-| POST | `/users/:id/reset-password` | `{ newPassword }`; reset another account's password *(owner)* and sign out its sessions | 200 | 403, 404, 409 `CANNOT_RESET_SELF` |
+| POST | `/users/:id/reset-password` | `{ newPassword }`; reset another account's password and sign out its sessions *(owner)* | 200 | 403, 404, 409 `CANNOT_RESET_SELF` |
 | DELETE | `/users/:id` | Remove an account *(owner; not yourself, not the last owner)* | 200 | 403, 404, 409 |
 | GET | `/products?search=&category=&stockStatus=&festival=` | List with forecast attached. `stockStatus`: `stockout_risk` \| `healthy` \| `overstocked` | 200 | 400 |
-| POST | `/products` | Create | 201 + `Location` | 400, 409 `DUPLICATE_KEY` |
+| POST | `/products` | Create *(owner)* | 201 + `Location` | 400, 403, 409 `DUPLICATE_KEY` |
 | GET | `/products/:id` | One product + forecast | 200 | 400, 404 |
-| PATCH | `/products/:id` | Partial update | 200 | 400, 404, 409 |
-| DELETE | `/products/:id` | Delete product **and its sales** | 200 | 404 |
+| PATCH | `/products/:id` | Partial update *(owner)* | 200 | 400, 403, 404, 409 |
+| DELETE | `/products/:id` | Delete product **and its sales** *(owner)* | 200 | 403, 404 |
 | POST | `/products/:id/restock` | `{ quantity? }`; omitted → engine's recommended qty | 200 | 404, 409 `NO_RESTOCK_NEEDED` |
 | GET | `/sales?productId=&from=&to=&page=&limit=` | Paginated, newest first | 200 | 400 |
-| POST | `/sales/bulk` | Daily sheet: `{ date?, items: [{ productId, quantity }] }`, all-or-nothing | 201 | 400, 409 `BULK_SALE_FAILED` (details carry `productId`) |
-| POST | `/import/products` | Body: CSV text (`Content-Type: text/csv`); upsert by SKU | 200 | 400 (row errors), 413 |
-| POST | `/import/sales` | Body: CSV text; historical sales, idempotent per SKU + day | 200 | 400 (row errors), 413 |
 | POST | `/sales` | `{ productId, quantity, date? }` (date `YYYY-MM-DD`, defaults to today) | 201 | 400, 404, 409 `INSUFFICIENT_STOCK` |
+| POST | `/sales/bulk` | Daily sheet: `{ date?, items: [{ productId, quantity }] }`, all-or-nothing | 201 | 400, 409 `BULK_SALE_FAILED` (details carry `productId`) |
+| POST | `/import/products` | Body: CSV text (`Content-Type: text/csv`); upsert by SKU *(owner)* | 200 | 400 (row errors), 413 |
+| POST | `/import/sales` | Body: CSV text; historical sales, idempotent per SKU + day *(owner)* | 200 | 400 (row errors), 413 |
 | GET | `/analytics/summary?festival=` | KPI cards | 200 | 400 |
 | GET | `/analytics/reorders?festival=` | SKUs needing reorder, most urgent first | 200 | 400 |
 | GET | `/analytics/forecast/:id?festival=` | 14 days actual + 7 days forecast + metrics | 200 | 400, 404 |
@@ -261,41 +310,49 @@ Every response uses one envelope:
 ## Testing
 
 ```bash
-npm test                          # server + client
-npm test --prefix server          # server only
-npm run test:unit --prefix server # forecasting maths only (no DB needed)
+npm test                   # server, then client
+npm test --prefix server   # 100 server tests
+npm test --prefix client   # 28 client tests (no database needed)
 ```
 
-API tests need a MongoDB. They use **`MONGO_TEST_URI`** if set; otherwise the same server as **`MONGO_URI`** (local or Atlas) with a separate database named `<your db>_test`, which is dropped when the tests finish; and only if neither is set, an in-memory MongoDB from `mongodb-memory-server`. For the in-memory option, npm may first ask you to approve its install script: `npm install-scripts approve mongodb-memory-server`. As a safety guard, the suite refuses to run against a database whose name does not contain `test`.
+**Which database the server tests use:** `MONGO_TEST_URI` if set; otherwise the same server as `MONGO_URI` (local or Atlas) with a separate database named `<your db>_test`, which is wiped between tests and dropped at the end; only if neither is set, a temporary in-memory MongoDB (downloaded on first use). The suite prints the database it connects to, and refuses to run against a database whose name doesn't contain `test`.
 
-**What's covered**
+**What's covered (128 tests)**
 
-- `tests/forecastService.test.js` (27 tests, pure): WMA weighting, standard deviation, learned weekend ratio (including clamping and fallbacks), day indices summing to a 7-day week, festival multipliers, every classification branch, hand-calculated ROP / safety stock / order quantity, zero-demand and short-history edge cases, urgency sorting.
-- `tests/auth.test.js` (real Express + MongoDB): first-run setup, httpOnly cookie flags, bcrypt storage, identical errors for unknown email vs wrong password, `/me` + logout, Bearer tokens, **login lockout after 5 failures**, 401 for missing / forged / expired tokens and deleted users, **staff blocked (403) from catalogue changes, imports and users**, owner account management, **CORS allow-list with credentials**.
-- `tests/forgotPassword.test.js` (real Express + MongoDB): identical reply for unknown emails (no email sent), a 64-character token emailed while only its hash is stored, reset signs out old sessions and swaps old/new passwords, tokens are single-use, only the newest link works, expired and made-up tokens are rejected, and a 4th request in 15 minutes is blocked.
-- `tests/passwords.test.js` (real Express + MongoDB): owner resets a staff password, the staff member's existing session is signed out and the new password works, staff can't reset passwords, owners can't reset their own here, and unknown users return 404.
-- `tests/importValidation.test.js` (14 tests, pure): CSV quoting/CRLF/BOM handling, header aliases, flexible and impossible dates, messy-value normalisation, row-numbered errors, duplicate SKUs, summing repeated sales rows, unknown SKUs, the history window.
-- `tests/import.test.js` (real Express + MongoDB): daily sheet saves and merges, **all-or-nothing rollback** when one item is short, product upsert, sales import that leaves stock untouched yet feeds the forecast, **re-import without double-counting**, row errors importing nothing.
-- `tests/api.test.js` (real Express + MongoDB): CRUD, validation details, duplicate SKUs, partial updates that don't reset fields, the price rule on PATCH, regex-safe search, status filtering, cascading delete, stock deduction, overselling refused with stock untouched, **concurrent sales never pushing stock below zero**, date validation, pagination, recommended/explicit restock, KPI counts, reorder ordering, chart shape, festival effect, 404 / malformed-JSON handling.
-- `client/src/utils/format.test.js`: INR formatting with Indian grouping, ∞ days, UTC-safe dates.
-- `client/src/pages/ForgotPasswordPage.test.jsx`: "Forgot password?" link on the login page, requesting a link shows the generic message, rate-limit errors are shown, missing/expired tokens show the expired-link screen, mismatched passwords block submission, and a valid reset reaches the API.
+Server (`server/tests/`):
+
+- `forecastService.test.js` (27, pure): WMA weighting, standard deviation, learned weekend ratio (clamping and fallbacks), day indices summing to a 7-day week, festival multipliers, every classification branch, hand-calculated ROP / safety stock / order quantity, zero-demand and short-history edge cases, urgency sorting.
+- `importValidation.test.js` (14, pure): CSV quoting/CRLF/BOM handling, header aliases, flexible and impossible dates, messy-value normalisation, row-numbered errors, duplicate SKUs, summing repeated sales rows, unknown SKUs, the history window.
+- `api.test.js` (24): CRUD, validation details, duplicate SKUs, partial updates that don't reset fields, the price rule on PATCH, regex-safe search, status filtering, cascading delete, stock deduction, overselling refused with stock untouched, **concurrent sales never pushing stock below zero**, date validation, pagination, recommended/explicit restock, KPI counts, reorder ordering, chart shape, festival effect, 404 / malformed-JSON handling.
+- `import.test.js` (11): daily sheet saves and merges, **all-or-nothing rollback** when one item is short, product upsert, sales import that leaves stock untouched yet feeds the forecast, **re-import without double-counting**, row errors importing nothing.
+- `auth.test.js` (15): first-run setup, httpOnly cookie flags, bcrypt storage, identical errors for unknown email vs wrong password, `/me` + logout, Bearer tokens, **login lockout after 5 failures**, 401 for missing / forged / expired tokens and deleted users, **staff blocked (403) from catalogue changes, imports and users**, owner account management, **CORS allow-list with credentials**.
+- `forgotPassword.test.js` (7): identical reply for unknown emails (no email sent), a 64-character token emailed while only its hash is stored, reset signs out old sessions and swaps old/new passwords, single-use tokens, only the newest link works, expired and made-up tokens rejected, a 4th request in 15 minutes blocked.
+- `passwords.test.js` (2): owner resets a staff password and the old session is signed out; staff can't reset, owners can't reset themselves here, unknown users return 404.
+
+Client (`client/src/`, React Testing Library + jsdom, API mocked):
+
+- `components/RequireAuth.test.jsx` (6): redirect to login when logged out, staff kept out of owner pages, logout on an expired session.
+- `pages/LoginPage.test.jsx` (6): sign in, server errors under the right field, first-run setup, the Sign in / Set up shop switch.
+- `pages/ForgotPasswordPage.test.jsx` (7): "Forgot password?" link, generic confirmation, rate-limit error, expired/missing-token screen, mismatched passwords, successful reset.
+- `components/Layout.test.jsx` (5): owner-only links hidden from staff, sign out, edit/delete buttons hidden from staff.
+- `utils/format.test.js` (4): INR formatting with Indian grouping, ∞ days, UTC-safe dates.
 
 ## Design decisions
 
-- **JWT in an httpOnly cookie, not localStorage.** JavaScript can't read the cookie, so a cross-site-scripting bug can't steal the session. The frontend learns who is logged in by asking `/auth/me`. The user is re-loaded from the database on every request, so deleting a user or changing a role takes effect immediately rather than when the token expires. A `tokenVersion` claim lets a password reset sign out every session that was issued before it.
-- **CORS with credentials.** Only origins listed in `CLIENT_ORIGIN` get CORS approval, and `credentials: true` lets the browser send the cookie to them. Cookies are `SameSite=Lax` in development and `SameSite=None; Secure` in production (frontend and API on different domains, HTTPS required).
-- **Roles are enforced on the server.** The UI hides owner-only screens for staff, but every protected route checks `requireRole` itself, because a UI can always be bypassed.
-- **Login hardening.** bcrypt (cost 10) password hashes that are never returned by the API, the same error for unknown email and wrong password (with equal timing), and a lockout after 5 failed attempts per IP + email for 15 minutes.
-- **Password recovery.** "Forgot password?" on the login page emails a one-time link: the token is 32 random bytes, only its SHA-256 hash is stored, it expires after 30 minutes, it can be used once, and a new request replaces the old link. The reply is identical whether or not the email exists, and requests are limited to 3 per IP + email per 15 minutes. Without SMTP settings the link is printed in the server terminal. This is the only way to change your own password, so it always goes through the account's email. Owners can also reset a staff member's password from the Users page. If an owner is locked out, run `npm run reset-password -- <email> <newPassword>` from `server/` to reset the password and invalidate existing sessions. The command never prints the password.
-
-- **Atomic stock decrement.** A sale runs `findOneAndUpdate({ _id, currentStock: { $gte: qty } }, { $inc: { currentStock: -qty } })`, so the check and the write happen in one operation. A "read → check in JS → save" flow would let two simultaneous sales both pass. Multi-document transactions need a replica set, so if inserting the Sale fails afterwards, a compensating `$inc` restores the stock.
+- **Atomic stock decrement.** A sale runs `findOneAndUpdate({ _id, currentStock: { $gte: qty } }, { $inc: { currentStock: -qty } })`, so the check and the write happen in one operation. A "read → check in JS → save" flow would let two simultaneous sales both pass. Multi-document transactions need a replica set, so if inserting the Sale fails afterwards, a compensating `$inc` restores the stock. The daily sheet applies the same rule per item and rolls every item back if one fails.
 - **Status is computed, not stored.** Forecast status depends on time, recent sales and the festival toggle; storing it would make it stale. Products are forecast on read with **one aggregation for all SKUs** (no N+1 queries).
 - **Date-only semantics in the store's timezone.** Sales are stored at 00:00 UTC of the calendar day in `Asia/Kolkata`, so a sale at 01:00 IST lands on the right day and grouping by day is exact.
 - **Validation in layers.** Zod validates the shape at the edge (`req.validated`, unknown keys rejected); Mongoose enforces invariants such as `sellingPrice ≥ costPrice`, which must hold even for partial updates; the client validates again only for instant feedback.
 - **Zod 4 and `.partial()`.** Defaults are applied only on create, because Zod 4 applies defaults even inside `.partial()`, which would silently reset `currentStock` on a PATCH.
+- **JWT in an httpOnly cookie, not localStorage.** JavaScript can't read the cookie, so a cross-site-scripting bug can't steal the session. The frontend learns who is logged in by asking `/auth/me`. The user is re-loaded from the database on every request, so deleting a user or changing a role takes effect immediately. A `tokenVersion` claim lets a password reset sign out every session issued before it.
+- **CORS with credentials.** Only origins listed in `CLIENT_ORIGIN` get CORS approval, and `credentials: true` lets the browser send the cookie to them. Cookies are `SameSite=Lax` in development and `SameSite=None; Secure` in production (frontend and API on different domains, HTTPS required).
+- **Roles are enforced on the server.** The UI hides owner-only screens for staff, but every protected route checks `requireRole` itself, because a UI can always be bypassed.
+- **Login hardening.** bcrypt (cost 10) password hashes that are never returned by the API, the same error for unknown email and wrong password (with equal timing), and a lockout after 5 failed attempts per IP + email for 15 minutes.
+- **Password reset by email link only.** Reset tokens are 32 random bytes; only their SHA-256 hash is stored, they expire after 30 minutes, work once, and a new request replaces the old link. Requests are limited to 3 per IP + email per 15 minutes. Changing your own password always goes through your email, so a stolen session alone can't lock you out.
 - **Express 5** forwards async errors to the error middleware natively, so there are no try/catch wrappers in controllers.
-- **Thin controllers, fat service.** All maths sits in `forecastService.js` as pure functions, which is why it can be unit-tested without a database.
-- **Frontend data layer.** An axios interceptor normalises errors; `useAsync` ignores stale responses and keeps previous data during reloads; Context holds only truly global state (festival mode, toasts).
+- **Thin controllers, fat services.** The maths sits in `forecastService.js` and the CSV logic in `importService.js` as pure functions, which is why they can be unit-tested without a database.
+- **Theming through tokens.** Colours are Tailwind v4 CSS variables in `index.css`; dark mode remaps the palette inside a `.dark` scope, so components need no per-colour `dark:` classes and light mode is never affected.
+- **Frontend data layer.** An axios interceptor normalises errors and logs out on an expired session; `useAsync` ignores stale responses and keeps previous data during reloads; Context holds only truly global state (auth, festival mode, toasts).
 
 ## Known limitations
 
@@ -305,35 +362,39 @@ API tests need a MongoDB. They use **`MONGO_TEST_URI`** if set; otherwise the sa
 - **σ is measured on raw daily sales,** so the weekday/weekend swing counts as variability. This slightly over-sizes safety stock (the safe direction).
 - **Whole units only:** loose goods sold by weight (e.g. 0.5 kg sugar) aren't supported.
 - **Seed history doesn't reconcile with current stock:** stock is treated as today's count; past restocks aren't recorded.
-- **CSV import is synchronous:** fine for a shop's files (up to 20,000 rows); very large imports would need a background job.
 - **Restocks aren't logged** as purchase records, so there's no purchase history or supplier ledger.
+- **CSV import is synchronous:** fine for a shop's files (up to 20,000 rows); very large imports would need a background job.
 - **Single store:** one shop per deployment; no multi-store tenancy.
-- **Auth limits:** reset emails need SMTP settings in production (otherwise the link only appears in the server log); no email verification on sign-up; the login rate limiter is in-memory (per server process). Password resets invalidate existing tokens through `tokenVersion`; ordinary logout only clears the current browser's cookie.
-- **Bundle size:** the client bundle is ~790 KB (mostly Recharts); route-level code splitting would reduce it.
+- **Auth limits:** reset emails need SMTP settings in production (otherwise the link only appears in the server log); no email verification; the rate limiters are in-memory (per server process); ordinary logout clears only the current browser's cookie.
+- **Bundle size:** the client bundle is ~800 KB (mostly Recharts); route-level code splitting would reduce it.
 
 ## Future improvements
 
 - Holt-Winters forecasting with backtesting (MAPE per SKU) to choose the model automatically
 - Purchase orders and a restock ledger, with supplier lead-time tracking
 - Email verification, refresh tokens, and multi-store tenancy
+- Security headers (`helmet`), a general API rate limit, and start-up validation of all environment variables
+- A CI workflow running the tests on every push; deployment (Render + Vercel)
 - Direct integrations with billing software (no CSV export step); WhatsApp/SMS low-stock alerts
 - Expiry tracking for dairy and other perishables
 
 ---
 
-## Development log: Code0 VS Code extension
+## AI-assisted development and the Code0 log
 
-> *Template: fill in 3–5 concrete activities where you used the Code0 VS Code extension while building this project.*
+This project was built with AI assistance. **Claude** (Anthropic) was used to plan the phases and write most of the initial code, tests and documentation; I reviewed the code, ran and debugged it locally (MongoDB Atlas setup, Windows-specific issues), and made the product decisions. The **Code0 (CodeZero) VS Code extension** was then used to extend and polish the app. Its saved task plans are in `.code0/tasks/`.
 
-| # | Activity | What I asked / did | Outcome | Files touched |
-|---|---|---|---|---|
-| 1 | _e.g. Scaffolding_ | _…_ | _…_ | _…_ |
-| 2 | _e.g. Debugging_ | _…_ | _…_ | _…_ |
-| 3 | _e.g. Writing tests_ | _…_ | _…_ | _…_ |
-| 4 | _(optional)_ | | | |
-| 5 | _(optional)_ | | | |
+> _Draft based on the work done; review each row and edit it to match exactly what happened._
 
-**Reflection.** _What worked well with Code0, where you had to step in or correct it, and what you would do differently._
+| # | Activity | What I asked Code0 | Outcome | What I checked / corrected | Files touched |
+|---|---|---|---|---|---|
+| 1 | UI polish | Replace the dashboard spinner with skeleton placeholders; show tables as stacked cards on mobile | Done in plan mode, limited to the named files | Ran the build and client tests; confirmed staff still can't see edit buttons | `Feedback.jsx`, `DashboardPage.jsx`, `ReorderTable.jsx`, `ProductTable.jsx` |
+| 2 | Theming | A warm "kirana ledger" light theme, then a dark mode | Light theme worked, but it broke dark mode (light header, white buttons) | Found the cause (hard-coded light colours); re-prompted to scope every dark rule under `.dark` and list hard-coded colours first; checked both modes | `index.css`, `index.html`, `Layout.jsx`, `KpiCards.jsx` |
+| 3 | Login page | A Sign in / Set up shop switch, with tests | Done, tests added | Checked setup can't be used once a shop exists | `LoginPage.jsx`, `LoginPage.test.jsx` |
+| 4 | Password management | Token-version sessions, owner reset of staff passwords, a recovery script, and server tests | Implemented as specified; reviewed the token-version check | Later replaced the in-app "change password" with an emailed "Forgot password?" link | `User.js`, `auth.js`, `authService.js`, `userController.js`, `UsersPage.jsx`, `resetPassword.js`, tests |
+| 5 | Working with the tool | (Lessons from the session) | Code0 first read an outdated checkout and **stopped to ask** instead of inventing missing files; plan mode **blocked a command** that wasn't in the approved plan (it also had a mistyped path) | Pointed Code0 at the right folder and refreshed its index; ran build/tests myself | — |
+
+**Reflection.** _Example: Code0 worked best with narrow prompts that named exact files and listed what must not change (labels, props, data flow); broad requests such as "make it look better" changed too much. Its index can go stale when several copies of a project exist, so I learned to confirm which folder it was reading first. Plan mode was useful as a safety net: approving a plan before edits, and running tests myself after each step, caught the dark-mode regression early._
 
 ---
 
