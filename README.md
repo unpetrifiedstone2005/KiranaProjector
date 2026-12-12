@@ -43,7 +43,7 @@ Small kirana stores carry hundreds of SKUs but reorder by guesswork. They run ou
 | **CSV import** | Import **products** (create/update by SKU code) and **sales history** from Excel or billing-app exports. Every row is validated first; any error means nothing is imported, and you get the line numbers. Flexible headers (`SKU`, `Qty`, `MRP`, `Bill Date`…), ₹/comma-formatted numbers, DD-MM-YYYY dates. Re-uploading never double-counts. |
 | **Forecast & reorder engine** | Weighted moving average, learned weekend multiplier, festival boost, safety stock, reorder point, order-up-to quantity, and four-way classification. Pure Node.js, no Python service. |
 | **Dashboard** | KPI cards (Total SKUs, Critical alerts, Overstocked, Inventory value), a reorder table with **Mark Restocked**, and a Recharts chart of 14 days of actual sales vs. 7 days of forecast. |
-| **Login & roles** | JWT in an **httpOnly cookie**, bcrypt-hashed passwords, first-run owner setup, **owner** and **staff** roles enforced on the server, login rate limiting, and an owner-only Users page. |
+| **Login & roles** | JWT in an **httpOnly cookie**, bcrypt-hashed passwords, first-run owner setup, password change and owner password resets, **owner** and **staff** roles enforced on the server, login rate limiting, and an owner-only Users page. |
 | **Festival mode** | One header toggle re-forecasts the whole app (×1.5 for seasonal SKUs, ×1.15 for everything else). |
 | **Seed data** | 15 real Indian kirana SKUs with 45 days of synthetic Poisson-distributed sales, including weekend spikes, trends and deliberately overstocked items. |
 
@@ -216,7 +216,7 @@ For day-to-day use, the **Daily sales sheet** (Sales → Daily sheet) is the fas
 
 ## API reference
 
-Base URL: `/api`. All routes except `/health` and `/auth/*` need a login (httpOnly cookie, or `Authorization: Bearer <token>` for API clients). **Owner-only:** creating/editing/deleting products, `/import/*`, `/users/*`. Missing login → `401 UNAUTHENTICATED`; wrong role → `403 FORBIDDEN`.
+Base URL: `/api`. All routes except `/health`, `/auth/setup-status`, `/auth/setup`, `/auth/login`, and `/auth/logout` need a login (httpOnly cookie, or `Authorization: Bearer <token>` for API clients). **Owner-only:** creating/editing/deleting products, `/import/*`, `/users/*`. Missing login → `401 UNAUTHENTICATED`; wrong role → `403 FORBIDDEN`.
 
 Every response uses one envelope:
 
@@ -235,7 +235,9 @@ Every response uses one envelope:
 | POST | `/auth/login` | `{ email, password }` → sets the httpOnly cookie | 200 | 400, 401, 429 `TOO_MANY_ATTEMPTS` |
 | POST | `/auth/logout` | Clears the cookie | 200 | — |
 | GET | `/auth/me` | The logged-in user | 200 | 401 |
+| POST | `/auth/change-password` | `{ currentPassword, newPassword }`; changes your password and keeps this device signed in | 200 | 400 `WRONG_PASSWORD`, 401 |
 | GET / POST | `/users` | List / create accounts *(owner)* | 200 / 201 | 403, 409 |
+| POST | `/users/:id/reset-password` | `{ newPassword }`; reset another account's password *(owner)* and sign out its sessions | 200 | 403, 404, 409 `CANNOT_RESET_SELF` |
 | DELETE | `/users/:id` | Remove an account *(owner; not yourself, not the last owner)* | 200 | 403, 404, 409 |
 | GET | `/products?search=&category=&stockStatus=&festival=` | List with forecast attached. `stockStatus`: `stockout_risk` \| `healthy` \| `overstocked` | 200 | 400 |
 | POST | `/products` | Create | 201 + `Location` | 400, 409 `DUPLICATE_KEY` |
@@ -267,17 +269,20 @@ API tests need a MongoDB. They use **`MONGO_TEST_URI`** if set; otherwise the sa
 
 - `tests/forecastService.test.js` (27 tests, pure): WMA weighting, standard deviation, learned weekend ratio (including clamping and fallbacks), day indices summing to a 7-day week, festival multipliers, every classification branch, hand-calculated ROP / safety stock / order quantity, zero-demand and short-history edge cases, urgency sorting.
 - `tests/auth.test.js` (real Express + MongoDB): first-run setup, httpOnly cookie flags, bcrypt storage, identical errors for unknown email vs wrong password, `/me` + logout, Bearer tokens, **login lockout after 5 failures**, 401 for missing / forged / expired tokens and deleted users, **staff blocked (403) from catalogue changes, imports and users**, owner account management, **CORS allow-list with credentials**.
+- `tests/passwords.test.js` (real Express + MongoDB): password change and continued current-device access, invalidation of other sessions, new/old login credentials, wrong current password and validation, owner reset, staff denial, self-reset conflict and unknown-user response.
 - `tests/importValidation.test.js` (14 tests, pure): CSV quoting/CRLF/BOM handling, header aliases, flexible and impossible dates, messy-value normalisation, row-numbered errors, duplicate SKUs, summing repeated sales rows, unknown SKUs, the history window.
 - `tests/import.test.js` (real Express + MongoDB): daily sheet saves and merges, **all-or-nothing rollback** when one item is short, product upsert, sales import that leaves stock untouched yet feeds the forecast, **re-import without double-counting**, row errors importing nothing.
 - `tests/api.test.js` (real Express + MongoDB): CRUD, validation details, duplicate SKUs, partial updates that don't reset fields, the price rule on PATCH, regex-safe search, status filtering, cascading delete, stock deduction, overselling refused with stock untouched, **concurrent sales never pushing stock below zero**, date validation, pagination, recommended/explicit restock, KPI counts, reorder ordering, chart shape, festival effect, 404 / malformed-JSON handling.
 - `client/src/utils/format.test.js`: INR formatting with Indian grouping, ∞ days, UTC-safe dates.
+- `client/src/components/ChangePasswordModal.test.jsx`: confirmation mismatch blocks submission, valid password values reach the API, and server wrong-password errors are shown.
 
 ## Design decisions
 
-- **JWT in an httpOnly cookie, not localStorage.** JavaScript can't read the cookie, so a cross-site-scripting bug can't steal the session. The frontend learns who is logged in by asking `/auth/me`. The user is re-loaded from the database on every request, so deleting a user or changing a role takes effect immediately rather than when the token expires.
+- **JWT in an httpOnly cookie, not localStorage.** JavaScript can't read the cookie, so a cross-site-scripting bug can't steal the session. The frontend learns who is logged in by asking `/auth/me`. The user is re-loaded from the database on every request, so deleting a user or changing a role takes effect immediately rather than when the token expires. A `tokenVersion` claim allows password changes/resets to invalidate other issued sessions; changing your own password returns a fresh cookie so the current device stays signed in.
 - **CORS with credentials.** Only origins listed in `CLIENT_ORIGIN` get CORS approval, and `credentials: true` lets the browser send the cookie to them. Cookies are `SameSite=Lax` in development and `SameSite=None; Secure` in production (frontend and API on different domains, HTTPS required).
 - **Roles are enforced on the server.** The UI hides owner-only screens for staff, but every protected route checks `requireRole` itself, because a UI can always be bypassed.
 - **Login hardening.** bcrypt (cost 10) password hashes that are never returned by the API, the same error for unknown email and wrong password (with equal timing), and a lockout after 5 failed attempts per IP + email for 15 minutes.
+- **Password recovery.** Users can change their password while signed in; owners can reset another account. If an owner is locked out, run `npm run reset-password -- <email> <newPassword>` from `server/` to reset the password and invalidate existing sessions. The command never prints the password.
 
 - **Atomic stock decrement.** A sale runs `findOneAndUpdate({ _id, currentStock: { $gte: qty } }, { $inc: { currentStock: -qty } })`, so the check and the write happen in one operation. A "read → check in JS → save" flow would let two simultaneous sales both pass. Multi-document transactions need a replica set, so if inserting the Sale fails afterwards, a compensating `$inc` restores the stock.
 - **Status is computed, not stored.** Forecast status depends on time, recent sales and the festival toggle; storing it would make it stale. Products are forecast on read with **one aggregation for all SKUs** (no N+1 queries).
@@ -299,14 +304,14 @@ API tests need a MongoDB. They use **`MONGO_TEST_URI`** if set; otherwise the sa
 - **CSV import is synchronous:** fine for a shop's files (up to 20,000 rows); very large imports would need a background job.
 - **Restocks aren't logged** as purchase records, so there's no purchase history or supplier ledger.
 - **Single store:** one shop per deployment; no multi-store tenancy.
-- **Auth limits:** no password reset or email verification; the login rate limiter is in-memory (per server process); logging out clears the cookie, but an already-issued token stays valid until it expires (no server-side revocation list).
+- **Auth limits:** no email-based "forgot password" flow or email verification; the login rate limiter is in-memory (per server process). Password changes/resets invalidate existing tokens through `tokenVersion`; ordinary logout only clears the current browser's cookie.
 - **Bundle size:** the client bundle is ~790 KB (mostly Recharts); route-level code splitting would reduce it.
 
 ## Future improvements
 
 - Holt-Winters forecasting with backtesting (MAPE per SKU) to choose the model automatically
 - Purchase orders and a restock ledger, with supplier lead-time tracking
-- Password reset, refresh tokens with revocation, and multi-store tenancy
+- Email-based forgot-password recovery, refresh tokens, and multi-store tenancy
 - Direct integrations with billing software (no CSV export step); WhatsApp/SMS low-stock alerts
 - Expiry tracking for dairy and other perishables
 
