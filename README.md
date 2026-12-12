@@ -2,7 +2,7 @@
 
 > A MERN application that tells a kirana store owner **what to reorder, how much, and when**, using an explainable statistical forecast built from the store's own sales history.
 
-![KiranaProjector dashboard](docs/dashboard.png)
+![KiranaProjector dashboard](docs/dashboard.png?v=2)
 
 ---
 
