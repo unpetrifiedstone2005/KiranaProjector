@@ -14,6 +14,21 @@ export async function createUser(req, res) {
   res.status(201).json({ success: true, data: user });
 }
 
+/** POST /api/users/:id/reset-password (owner only). */
+export async function resetPassword(req, res) {
+  const { id } = req.validated.params;
+  if (String(req.user._id).toLowerCase() === id.toLowerCase()) {
+    throw ApiError.conflict('CANNOT_RESET_SELF', 'You cannot reset your own password here');
+  }
+  const user = await User.findById(id);
+  if (!user) throw ApiError.notFound(`User ${id} not found`);
+
+  user.passwordHash = await User.hashPassword(req.validated.body.newPassword);
+  user.tokenVersion += 1;
+  await user.save();
+  res.json({ success: true, data: { _id: user._id } });
+}
+
 /** DELETE /api/users/:id (owner only). Refuses to delete yourself or the last owner. */
 export async function deleteUser(req, res) {
   const { id } = req.validated.params;

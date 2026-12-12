@@ -17,6 +17,7 @@ const userSchema = new mongoose.Schema(
     // Only the bcrypt hash is stored, never the password. select:false keeps it out
     // of every query unless a query explicitly asks for it (only login does).
     passwordHash: { type: String, required: true, select: false },
+    tokenVersion: { type: Number, default: 0 },
     role: { type: String, enum: ROLES, default: 'staff' },
   },
   {

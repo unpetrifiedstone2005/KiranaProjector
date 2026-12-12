@@ -31,7 +31,7 @@ export function getJwtSecret() {
 }
 
 export function signToken(user) {
-  return jwt.sign({ sub: String(user._id), role: user.role }, getJwtSecret(), {
+  return jwt.sign({ sub: String(user._id), role: user.role, tv: user.tokenVersion }, getJwtSecret(), {
     expiresIn: process.env.JWT_EXPIRES_IN || DEFAULT_EXPIRES_IN,
   });
 }

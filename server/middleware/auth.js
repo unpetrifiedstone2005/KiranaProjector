@@ -18,6 +18,9 @@ export async function requireAuth(req, _res, next) {
 
   const user = await User.findById(payload.sub);
   if (!user) throw new ApiError(401, 'UNAUTHENTICATED', 'Your account no longer exists. Please log in again');
+  if ((payload.tv ?? 0) !== user.tokenVersion) {
+    throw new ApiError(401, 'UNAUTHENTICATED', 'Your session has expired. Please log in again');
+  }
 
   req.user = user;
   next();

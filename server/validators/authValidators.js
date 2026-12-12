@@ -18,3 +18,15 @@ export const setupBody = z.strictObject({ name, email, password });
 
 // Owner creates a staff (or another owner) account
 export const createUserBody = z.strictObject({ name, email, password, role: z.enum(ROLES).default('staff') });
+
+export const changePasswordBody = z
+  .strictObject({
+    currentPassword: z.string().min(1, { error: 'Current password is required' }),
+    newPassword: password,
+  })
+  .refine((body) => body.newPassword !== body.currentPassword, {
+    path: ['newPassword'],
+    error: 'New password must differ from current password',
+  });
+
+export const resetPasswordBody = z.strictObject({ newPassword: password });

@@ -58,3 +58,20 @@ export function logout(_req, res) {
 export function me(req, res) {
   res.json({ success: true, data: publicUser(req.user) });
 }
+
+/** POST /api/auth/change-password */
+export async function changePassword(req, res) {
+  const { currentPassword, newPassword } = req.validated.body;
+  const user = await User.findById(req.user._id).select('+passwordHash');
+  if (!user) throw new ApiError(401, 'UNAUTHENTICATED', 'Your account no longer exists. Please log in again');
+  if (!(await user.checkPassword(currentPassword))) {
+    throw new ApiError(400, 'WRONG_PASSWORD', 'Current password is incorrect');
+  }
+
+  user.passwordHash = await User.hashPassword(newPassword);
+  user.tokenVersion += 1;
+  await user.save();
+
+  setAuthCookie(res, signToken(user));
+  res.json({ success: true, data: publicUser(user) });
+}
