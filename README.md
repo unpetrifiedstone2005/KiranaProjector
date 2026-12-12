@@ -298,4 +298,4 @@ API tests need a MongoDB. They use **`MONGO_TEST_URI`** if set; otherwise the sa
 
 ---
 
-**Author:** _Your name_ · _GitHub / LinkedIn_
+**Author:** Arya Duttagupta · unpetrifiedstone2005
