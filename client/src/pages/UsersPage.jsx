@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LoaderCircle, Trash2, UserPlus } from 'lucide-react';
+import { KeyRound, LoaderCircle, Trash2, UserPlus } from 'lucide-react';
 import Modal from '../components/Modal.jsx';
 import { ErrorState, Spinner } from '../components/Feedback.jsx';
 import { usersApi } from '../api/auth.js';
@@ -19,6 +19,10 @@ export default function UsersPage() {
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [resetting, setResetting] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [resetErrors, setResetErrors] = useState({});
+  const [resetSaving, setResetSaving] = useState(false);
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -49,6 +53,29 @@ export default function UsersPage() {
     } finally {
       setDeleting(null);
     }
+  }
+
+  async function confirmResetPassword(event) {
+    event.preventDefault();
+    setResetErrors({});
+    setResetSaving(true);
+    try {
+      await usersApi.resetPassword(resetting._id, newPassword);
+      toast.success(`${resetting.name}'s password was reset. They'll need to sign in again.`);
+      setResetting(null);
+      setNewPassword('');
+    } catch (err) {
+      setResetErrors(fieldErrorsFrom(err));
+      if (!err.details?.length) toast.error(err.message);
+    } finally {
+      setResetSaving(false);
+    }
+  }
+
+  function closeResetPassword() {
+    setResetting(null);
+    setNewPassword('');
+    setResetErrors({});
   }
 
   return (
@@ -95,9 +122,21 @@ export default function UsersPage() {
                     </td>
                     <td className="td text-right">
                       {u._id !== me._id && (
-                        <button onClick={() => setDeleting(u)} className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${u.name}`}>
-                          <Trash2 className="size-4" />
-                        </button>
+                        <div className="flex justify-end gap-1">
+                          <button
+                            onClick={() => {
+                              setResetting(u);
+                              setResetErrors({});
+                            }}
+                            className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                            aria-label={`Reset password for ${u.name}`}
+                          >
+                            <KeyRound className="size-4" />
+                          </button>
+                          <button onClick={() => setDeleting(u)} className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${u.name}`}>
+                            <Trash2 className="size-4" />
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>
@@ -142,6 +181,30 @@ export default function UsersPage() {
           <button className="btn-secondary" onClick={() => setDeleting(null)}>Cancel</button>
           <button className="btn-danger" onClick={confirmDelete}>Remove</button>
         </div>
+      </Modal>
+
+      <Modal open={Boolean(resetting)} onClose={closeResetPassword} title="Reset password" maxWidth="max-w-sm">
+        <form onSubmit={confirmResetPassword} noValidate className="space-y-4">
+          <div>
+            <label className="label" htmlFor="reset-new-password">New password</label>
+            <input
+              id="reset-new-password"
+              type="password"
+              className="input"
+              value={newPassword}
+              onChange={(event) => setNewPassword(event.target.value)}
+              autoComplete="new-password"
+            />
+            {resetErrors.newPassword && <p className="mt-1 text-xs text-red-600">{resetErrors.newPassword}</p>}
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={closeResetPassword}>Cancel</button>
+            <button type="submit" className="btn-primary" disabled={resetSaving}>
+              {resetSaving && <LoaderCircle className="size-4 animate-spin" />}
+              Reset password
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

@@ -21,7 +21,7 @@ const api = axios.create({
 export const UNAUTHORIZED_EVENT = 'kiranaprojector:unauthorized';
 
 // 401s from these calls are expected (checking the session, wrong password), not "session lost"
-const AUTH_PROBES = ['/auth/me', '/auth/login', '/auth/setup'];
+const AUTH_PROBES = ['/auth/me', '/auth/login', '/auth/setup', '/auth/forgot-password', '/auth/reset-password'];
 
 api.interceptors.response.use(
   (response) => response.data,

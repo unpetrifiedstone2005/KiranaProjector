@@ -94,9 +94,11 @@ function UserMenu() {
         <p className="text-sm font-medium text-slate-700">{user.name}</p>
         <p className="text-xs text-slate-500 capitalize">{user.role}</p>
       </div>
-      <button onClick={logout} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800" title="Sign out" aria-label="Sign out">
-        <LogOut className="size-4" />
-      </button>
+      <div className="flex items-center">
+        <button onClick={logout} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800" title="Sign out" aria-label="Sign out">
+          <LogOut className="size-4" />
+        </button>
+      </div>
     </div>
   );
 }

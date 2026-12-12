@@ -91,4 +91,30 @@ describe('LoginPage', () => {
     await waitFor(() => expect(authApi.setup).toHaveBeenCalledWith({ name: 'Asha', email: 'asha@shop.in', password: 'longenough1' }));
     expect(await screen.findByText('HOME')).toBeTruthy();
   });
+
+  it('shows the already-set-up message and switches back to sign in', async () => {
+    renderLogin({ needsSetup: false });
+    await screen.findByRole('heading', { name: 'Sign in' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Set up shop' }));
+
+    expect(await screen.findByText('This shop is already set up. Ask the owner to create an account for you on the Users page.')).toBeTruthy();
+    expect(screen.queryByLabelText('Your name')).toBeNull();
+    expect(authApi.setup).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.getByLabelText('Email')).toBeTruthy();
+    expect(screen.getByLabelText('Password')).toBeTruthy();
+  });
+
+  it('can switch to sign in while the shop needs setup', async () => {
+    renderLogin({ needsSetup: true });
+    await screen.findByRole('heading', { name: 'Set up your shop' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Sign in' }));
+
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeTruthy();
+    expect(screen.getByLabelText('Email')).toBeTruthy();
+    expect(screen.getByLabelText('Password')).toBeTruthy();
+    expect(screen.queryByLabelText('Your name')).toBeNull();
+  });
 });

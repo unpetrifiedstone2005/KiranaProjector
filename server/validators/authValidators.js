@@ -18,3 +18,13 @@ export const setupBody = z.strictObject({ name, email, password });
 
 // Owner creates a staff (or another owner) account
 export const createUserBody = z.strictObject({ name, email, password, role: z.enum(ROLES).default('staff') });
+
+
+export const resetPasswordBody = z.strictObject({ newPassword: password });
+
+// Logged-out "forgot password": request a link, then use the token from the link
+export const forgotPasswordBody = z.strictObject({ email });
+export const resetWithTokenBody = z.strictObject({
+  token: z.string().regex(/^[a-f0-9]{64}$/, { error: 'This reset link is invalid' }),
+  newPassword: password,
+});
