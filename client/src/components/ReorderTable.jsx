@@ -1,10 +1,28 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { LoaderCircle, PackageCheck } from 'lucide-react';
 import StatusBadge from './StatusBadge.jsx';
 import { EmptyState } from './Feedback.jsx';
 import { productsApi } from '../api/products.js';
 import { useToast } from '../hooks/useToast.jsx';
 import { formatDays, formatINR } from '../utils/format.js';
+
+const MD_QUERY = '(min-width: 768px)';
+
+function subscribeToMdBreakpoint(callback) {
+  if (typeof window.matchMedia !== 'function') {
+    window.addEventListener('resize', callback);
+    return () => window.removeEventListener('resize', callback);
+  }
+  const mediaQuery = window.matchMedia(MD_QUERY);
+  mediaQuery.addEventListener('change', callback);
+  return () => mediaQuery.removeEventListener('change', callback);
+}
+
+function getMdSnapshot() {
+  return typeof window.matchMedia === 'function'
+    ? window.matchMedia(MD_QUERY).matches
+    : window.innerWidth >= 768;
+}
 
 /**
  * Reorder recommendations, already sorted by urgency on the server.
@@ -14,6 +32,7 @@ import { formatDays, formatINR } from '../utils/format.js';
 export default function ReorderTable({ rows, onRestocked }) {
   const toast = useToast();
   const [busyId, setBusyId] = useState(null);
+  const isMdUp = useSyncExternalStore(subscribeToMdBreakpoint, getMdSnapshot, () => true);
 
   async function handleRestock(row) {
     setBusyId(row._id);
@@ -33,7 +52,55 @@ export default function ReorderTable({ rows, onRestocked }) {
   }
 
   return (
-    <div className="overflow-x-auto">
+    <>
+      <div className="space-y-3 p-3 md:hidden">
+        {rows.map((r) => (
+          <article key={r._id} className="card space-y-4 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-medium text-slate-800">{r.name}</p>
+                <p className="text-xs text-slate-500">{r.skuCode}</p>
+              </div>
+              <StatusBadge status={r.status} />
+            </div>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
+              <div>
+                <dt className="text-xs text-slate-500">In stock</dt>
+                <dd className="mt-0.5 font-medium tabular-nums">{r.currentStock} <span className="text-slate-400">{r.unit}</span></dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Days left</dt>
+                <dd className={`mt-0.5 tabular-nums ${r.daysOfStock < r.leadTimeDays ? 'font-semibold text-red-600' : ''}`}>{formatDays(r.daysOfStock)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Lead time</dt>
+                <dd className="mt-0.5 tabular-nums">{r.leadTimeDays} d</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">ROP</dt>
+                <dd className="mt-0.5 tabular-nums">{r.reorderPoint}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Order qty</dt>
+                <dd className="mt-0.5 font-semibold tabular-nums">{r.recommendedQty}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Est. cost</dt>
+                <dd className="mt-0.5 tabular-nums">{formatINR(r.reorderCost)}</dd>
+              </div>
+            </dl>
+            {!isMdUp && (
+              <div className="border-t border-slate-100 pt-3">
+                <button onClick={() => handleRestock(r)} disabled={busyId !== null} className="btn-secondary w-full py-1.5 text-xs">
+                  {busyId === r._id ? <LoaderCircle className="size-3.5 animate-spin" /> : <PackageCheck className="size-3.5" />}
+                  Mark Restocked
+                </button>
+              </div>
+            )}
+          </article>
+        ))}
+      </div>
+      <div className="hidden overflow-x-auto md:block">
       <table className="min-w-full divide-y divide-slate-200">
         <thead className="bg-slate-50">
           <tr>
@@ -69,15 +136,18 @@ export default function ReorderTable({ rows, onRestocked }) {
               <td className="td text-right font-semibold tabular-nums">{r.recommendedQty}</td>
               <td className="td text-right tabular-nums">{formatINR(r.reorderCost)}</td>
               <td className="td text-right">
-                <button onClick={() => handleRestock(r)} disabled={busyId !== null} className="btn-secondary py-1.5 text-xs">
-                  {busyId === r._id ? <LoaderCircle className="size-3.5 animate-spin" /> : <PackageCheck className="size-3.5" />}
-                  Mark Restocked
-                </button>
+                {isMdUp && (
+                  <button onClick={() => handleRestock(r)} disabled={busyId !== null} className="btn-secondary py-1.5 text-xs">
+                    {busyId === r._id ? <LoaderCircle className="size-3.5 animate-spin" /> : <PackageCheck className="size-3.5" />}
+                    Mark Restocked
+                  </button>
+                )}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+      </div>
+    </>
   );
 }

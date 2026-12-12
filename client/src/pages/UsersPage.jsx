@@ -77,8 +77,15 @@ export default function UsersPage() {
               <tbody className="divide-y divide-slate-100">
                 {data.data.map((u) => (
                   <tr key={u._id}>
-                    <td className="td font-medium">
-                      {u.name} {u._id === me._id && <span className="text-xs text-slate-400">(you)</span>}
+                    <td className="td">
+                      <div className="flex items-center gap-3">
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-xs font-semibold text-brand-700" aria-hidden="true">
+                          {u.name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0].toUpperCase()).join('')}
+                        </span>
+                        <div className="font-medium">
+                          {u.name} {u._id === me._id && <span className="text-xs font-normal text-slate-400">(you)</span>}
+                        </div>
+                      </div>
                     </td>
                     <td className="td text-slate-600">{u.email}</td>
                     <td className="td">
@@ -102,6 +109,7 @@ export default function UsersPage() {
 
         <form onSubmit={handleCreate} noValidate className="card space-y-3 p-5">
           <h2 className="font-semibold">Add an account</h2>
+          <p className="text-xs text-slate-500">Staff can log sales but cannot edit products.</p>
           {[
             ['name', 'Name', 'text', 'off'],
             ['email', 'Email', 'email', 'off'],
