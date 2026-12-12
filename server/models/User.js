@@ -18,6 +18,10 @@ const userSchema = new mongoose.Schema(
     // of every query unless a query explicitly asks for it (only login does).
     passwordHash: { type: String, required: true, select: false },
     tokenVersion: { type: Number, default: 0 },
+    // "Forgot password": only a SHA-256 hash of the emailed token is stored, so a leaked
+    // database can't be used to reset passwords. Single use, short expiry.
+    resetTokenHash: { type: String, select: false },
+    resetTokenExpires: { type: Date, select: false },
     role: { type: String, enum: ROLES, default: 'staff' },
   },
   {

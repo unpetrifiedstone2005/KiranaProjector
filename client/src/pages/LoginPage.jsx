@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { LoaderCircle, LogIn, Store, UserPlus } from 'lucide-react';
 import { authApi } from '../api/auth.js';
 import { fieldErrorsFrom } from '../api/client.js';
@@ -140,6 +140,13 @@ export default function LoginPage() {
                   autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
                 />
                 {errors.password && <p className="mt-1 text-xs text-red-600">{errors.password}</p>}
+                {mode === 'signin' && (
+                  <p className="mt-1.5 text-right text-xs">
+                    <Link to="/forgot-password" className="font-medium text-brand-600 hover:underline">
+                      Forgot password?
+                    </Link>
+                  </p>
+                )}
               </div>
 
               {message && !Object.keys(errors).length && (

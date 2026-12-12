@@ -13,53 +13,6 @@ async function loginAgent(email, password) {
   return agent;
 }
 
-describe('Password change', () => {
-  it('updates the password, keeps this agent signed in, and invalidates other sessions', async () => {
-    const { email, password } = await createTestUser({ role: 'staff' });
-    const currentAgent = await loginAgent(email, password);
-    const otherAgent = await loginAgent(email, password);
-
-    const changed = await currentAgent.post('/api/auth/change-password').send({
-      currentPassword: password,
-      newPassword: 'new-password-123',
-    });
-
-    expect(changed.status).toBe(200);
-    expect(changed.body.data).toMatchObject({ email, role: 'staff' });
-    expect(changed.body.data.passwordHash).toBeUndefined();
-    expect(changed.headers['set-cookie']).toBeDefined();
-    expect((await currentAgent.get('/api/auth/me')).status).toBe(200);
-    expect((await otherAgent.get('/api/auth/me')).status).toBe(401);
-
-    expect((await request(app).post('/api/auth/login').send({ email, password: 'new-password-123' })).status).toBe(200);
-    expect((await request(app).post('/api/auth/login').send({ email, password })).status).toBe(401);
-  });
-
-  it('rejects a wrong current password and invalid new passwords', async () => {
-    const { email, password } = await createTestUser({ role: 'staff' });
-    const agent = await loginAgent(email, password);
-
-    const wrongPassword = await agent.post('/api/auth/change-password').send({
-      currentPassword: 'incorrect-password',
-      newPassword: 'new-password-123',
-    });
-    expect(wrongPassword.status).toBe(400);
-    expect(wrongPassword.body.error.code).toBe('WRONG_PASSWORD');
-
-    const tooShort = await agent.post('/api/auth/change-password').send({
-      currentPassword: password,
-      newPassword: 'short',
-    });
-    expect(tooShort.status).toBe(400);
-
-    const samePassword = await agent.post('/api/auth/change-password').send({
-      currentPassword: password,
-      newPassword: password,
-    });
-    expect(samePassword.status).toBe(400);
-  });
-});
-
 describe('Owner password reset', () => {
   it('resets a staff password and invalidates the staff member’s existing session', async () => {
     const owner = await createTestUser({ role: 'owner' });

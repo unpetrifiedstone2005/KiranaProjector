@@ -1,9 +1,17 @@
 import { Router } from 'express';
 import { validate } from '../middleware/validate.js';
 import { requireAuth } from '../middleware/auth.js';
-import { loginLimiter } from '../middleware/rateLimit.js';
-import { changePasswordBody, loginBody, setupBody } from '../validators/authValidators.js';
-import { changePassword, login, logout, me, setup, setupStatus } from '../controllers/authController.js';
+import { forgotPasswordLimiter, loginLimiter } from '../middleware/rateLimit.js';
+import { forgotPasswordBody, loginBody, resetWithTokenBody, setupBody } from '../validators/authValidators.js';
+import {
+  forgotPassword,
+  login,
+  logout,
+  me,
+  resetPasswordWithToken,
+  setup,
+  setupStatus,
+} from '../controllers/authController.js';
 
 const router = Router();
 
@@ -12,6 +20,7 @@ router.post('/setup', validate({ body: setupBody }), setup);
 router.post('/login', validate({ body: loginBody }), loginLimiter.guard, login);
 router.post('/logout', logout);
 router.get('/me', requireAuth, me);
-router.post('/change-password', requireAuth, validate({ body: changePasswordBody }), changePassword);
+router.post('/forgot-password', validate({ body: forgotPasswordBody }), forgotPasswordLimiter.guard, forgotPassword);
+router.post('/reset-password', validate({ body: resetWithTokenBody }), resetPasswordWithToken);
 
 export default router;

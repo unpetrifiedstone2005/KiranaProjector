@@ -35,3 +35,7 @@ export function createLoginLimiter({ max = 5, windowMs = 15 * 60 * 1000 } = {}) 
 }
 
 export const loginLimiter = createLoginLimiter();
+
+// "Forgot password" requests: every request counts (call recordFailure each time),
+// at most 3 per IP + email per 15 minutes, so the form can't be used to spam someone's inbox.
+export const forgotPasswordLimiter = createLoginLimiter({ max: 3 });

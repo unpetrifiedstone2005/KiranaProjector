@@ -1,9 +1,8 @@
 import { useLayoutEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { FileUp, KeyRound, LayoutDashboard, LogOut, Moon, Package, ShoppingCart, Sparkles, Store, Sun, Users } from 'lucide-react';
+import { FileUp, LayoutDashboard, LogOut, Moon, Package, ShoppingCart, Sparkles, Store, Sun, Users } from 'lucide-react';
 import { useFestival } from '../hooks/useFestival.jsx';
 import { useAuth } from '../hooks/useAuth.jsx';
-import ChangePasswordModal from './ChangePasswordModal.jsx';
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
@@ -78,7 +77,6 @@ function FestivalToggle() {
 
 function UserMenu() {
   const { user, logout } = useAuth();
-  const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   if (!user) return null; // e.g. the moment between signing out and the redirect to /login
   const initials = user.name
     .trim()
@@ -97,14 +95,10 @@ function UserMenu() {
         <p className="text-xs text-slate-500 capitalize">{user.role}</p>
       </div>
       <div className="flex items-center">
-        <button onClick={() => setChangePasswordOpen(true)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label="Change password">
-          <KeyRound className="size-4" />
-        </button>
         <button onClick={logout} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800" title="Sign out" aria-label="Sign out">
           <LogOut className="size-4" />
         </button>
       </div>
-      {changePasswordOpen && <ChangePasswordModal open onClose={() => setChangePasswordOpen(false)} />}
     </div>
   );
 }

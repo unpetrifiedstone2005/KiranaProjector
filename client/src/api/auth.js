@@ -6,7 +6,9 @@ export const authApi = {
   login: (email, password) => api.post('/auth/login', { email, password }),
   logout: () => api.post('/auth/logout'),
   me: () => api.get('/auth/me'),
-  changePassword: ({ currentPassword, newPassword }) => api.post('/auth/change-password', { currentPassword, newPassword }),
+  // Logged-out "forgot password": email a one-time link, then set a new password with its token
+  forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
+  resetPassword: (token, newPassword) => api.post('/auth/reset-password', { token, newPassword }),
 };
 
 export const usersApi = {
