@@ -13,9 +13,11 @@
 import 'dotenv/config'; // Vitest doesn't read .env files itself
 import { afterAll, beforeAll, beforeEach } from 'vitest';
 import mongoose from 'mongoose';
+import request from 'supertest';
 import { connectDB } from '../../config/db.js';
 import Product from '../../models/Product.js';
 import Sale from '../../models/Sale.js';
+import User from '../../models/User.js';
 import { addDays, todayInStoreTZ } from '../../utils/dates.js';
 
 /**
@@ -81,4 +83,24 @@ export async function addHistory(productId, perDay, days = 30) {
   await Sale.insertMany(
     Array.from({ length: days }, (_, i) => ({ product: productId, quantity: perDay, date: addDays(today, -(i + 1)), unitPrice: 10 }))
   );
+}
+
+/** Creates a user directly in the database (bypassing the API). */
+export async function createTestUser({ role = 'owner', email, password = 'password123', name = `Test ${role}` } = {}) {
+  const address = email ?? `${role}-${new mongoose.Types.ObjectId()}@test.local`;
+  const user = await User.create({ name, email: address, role, passwordHash: await User.hashPassword(password) });
+  return { user, email: address, password };
+}
+
+/**
+ * Returns a supertest *agent* logged in with the given role. An agent keeps cookies
+ * between requests like a browser does, so every request it makes carries the
+ * httpOnly login cookie.
+ */
+export async function loginAs(app, role = 'owner') {
+  const { email, password } = await createTestUser({ role });
+  const agent = request.agent(app);
+  const res = await agent.post('/api/auth/login').send({ email, password });
+  if (res.status !== 200) throw new Error(`Test login failed (${res.status}): ${JSON.stringify(res.body)}`);
+  return agent;
 }

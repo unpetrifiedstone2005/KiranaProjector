@@ -1,0 +1,140 @@
+import { useState } from 'react';
+import { LoaderCircle, Trash2, UserPlus } from 'lucide-react';
+import Modal from '../components/Modal.jsx';
+import { ErrorState, Spinner } from '../components/Feedback.jsx';
+import { usersApi } from '../api/auth.js';
+import { fieldErrorsFrom } from '../api/client.js';
+import { useAsync } from '../hooks/useAsync.js';
+import { useAuth } from '../hooks/useAuth.jsx';
+import { useToast } from '../hooks/useToast.jsx';
+
+const EMPTY = { name: '', email: '', password: '', role: 'staff' };
+
+/** Owner-only: see accounts, add staff, remove accounts. */
+export default function UsersPage() {
+  const { user: me } = useAuth();
+  const toast = useToast();
+  const { data, error, reload } = useAsync(() => usersApi.list(), []);
+  const [form, setForm] = useState(EMPTY);
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(null);
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
+
+  async function handleCreate(e) {
+    e.preventDefault();
+    setErrors({});
+    setSaving(true);
+    try {
+      await usersApi.create(form);
+      toast.success(`${form.name} can now sign in as ${form.role}`);
+      setForm(EMPTY);
+      reload();
+    } catch (err) {
+      setErrors(fieldErrorsFrom(err));
+      if (!err.details?.length) toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function confirmDelete() {
+    try {
+      await usersApi.remove(deleting._id);
+      toast.success(`${deleting.name}'s account was removed`);
+      reload();
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDeleting(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl font-semibold tracking-tight">Users</h1>
+        <p className="text-sm text-slate-500">Owners can do everything. Staff can view stock, log sales and mark deliveries.</p>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="card">
+          {error ? (
+            <ErrorState error={error} onRetry={reload} />
+          ) : !data ? (
+            <Spinner />
+          ) : (
+            <table className="min-w-full divide-y divide-slate-200">
+              <thead className="bg-slate-50">
+                <tr>
+                  <th className="th">Name</th>
+                  <th className="th">Email</th>
+                  <th className="th">Role</th>
+                  <th className="th" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.data.map((u) => (
+                  <tr key={u._id}>
+                    <td className="td font-medium">
+                      {u.name} {u._id === me._id && <span className="text-xs text-slate-400">(you)</span>}
+                    </td>
+                    <td className="td text-slate-600">{u.email}</td>
+                    <td className="td">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${u.role === 'owner' ? 'bg-brand-100 text-brand-700' : 'bg-slate-100 text-slate-600'}`}>
+                        {u.role}
+                      </span>
+                    </td>
+                    <td className="td text-right">
+                      {u._id !== me._id && (
+                        <button onClick={() => setDeleting(u)} className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label={`Remove ${u.name}`}>
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+
+        <form onSubmit={handleCreate} noValidate className="card space-y-3 p-5">
+          <h2 className="font-semibold">Add an account</h2>
+          {[
+            ['name', 'Name', 'text', 'off'],
+            ['email', 'Email', 'email', 'off'],
+            ['password', 'Temporary password', 'password', 'new-password'],
+          ].map(([key, label, type, autoComplete]) => (
+            <div key={key}>
+              <label className="label" htmlFor={`u-${key}`}>{label}</label>
+              <input id={`u-${key}`} type={type} className="input" value={form[key]} onChange={set(key)} autoComplete={autoComplete} />
+              {errors[key] && <p className="mt-1 text-xs text-red-600">{errors[key]}</p>}
+            </div>
+          ))}
+          <div>
+            <label className="label" htmlFor="u-role">Role</label>
+            <select id="u-role" className="input" value={form.role} onChange={set('role')}>
+              <option value="staff">Staff</option>
+              <option value="owner">Owner</option>
+            </select>
+          </div>
+          <button type="submit" className="btn-primary w-full" disabled={saving}>
+            {saving ? <LoaderCircle className="size-4 animate-spin" /> : <UserPlus className="size-4" />} Add account
+          </button>
+        </form>
+      </div>
+
+      <Modal open={Boolean(deleting)} onClose={() => setDeleting(null)} title="Remove account?" maxWidth="max-w-sm">
+        <p className="text-sm text-slate-600">
+          <strong>{deleting?.name}</strong> will no longer be able to sign in. Their past sales stay in the records.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button className="btn-secondary" onClick={() => setDeleting(null)}>Cancel</button>
+          <button className="btn-danger" onClick={confirmDelete}>Remove</button>
+        </div>
+      </Modal>
+    </div>
+  );
+}

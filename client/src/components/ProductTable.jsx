@@ -2,7 +2,7 @@ import { Pencil, Trash2 } from 'lucide-react';
 import StatusBadge from './StatusBadge.jsx';
 import { formatDays, formatINR } from '../utils/format.js';
 
-export default function ProductTable({ products, onEdit, onDelete }) {
+export default function ProductTable({ products, onEdit, onDelete, canEdit = true }) {
   return (
     <div className="overflow-x-auto">
       <table className="min-w-full divide-y divide-slate-200">
@@ -15,7 +15,7 @@ export default function ProductTable({ products, onEdit, onDelete }) {
             <th className="th text-right">Lead time</th>
             <th className="th text-right">Days left</th>
             <th className="th">Status</th>
-            <th className="th text-right">Actions</th>
+            {canEdit && <th className="th text-right">Actions</th>}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -40,16 +40,18 @@ export default function ProductTable({ products, onEdit, onDelete }) {
               <td className="td">
                 <StatusBadge status={p.forecast?.status} />
               </td>
-              <td className="td text-right">
-                <div className="flex justify-end gap-1">
-                  <button onClick={() => onEdit(p)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label={`Edit ${p.name}`}>
-                    <Pencil className="size-4" />
-                  </button>
-                  <button onClick={() => onDelete(p)} className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${p.name}`}>
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-              </td>
+              {canEdit && (
+                <td className="td text-right">
+                  <div className="flex justify-end gap-1">
+                    <button onClick={() => onEdit(p)} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label={`Edit ${p.name}`}>
+                      <Pencil className="size-4" />
+                    </button>
+                    <button onClick={() => onDelete(p)} className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${p.name}`}>
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

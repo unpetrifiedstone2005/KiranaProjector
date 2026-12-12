@@ -1,12 +1,14 @@
 import { NavLink, Outlet } from 'react-router-dom';
-import { FileUp, LayoutDashboard, Package, ShoppingCart, Sparkles, Store } from 'lucide-react';
+import { FileUp, LayoutDashboard, LogOut, Package, ShoppingCart, Sparkles, Store, Users } from 'lucide-react';
 import { useFestival } from '../hooks/useFestival.jsx';
+import { useAuth } from '../hooks/useAuth.jsx';
 
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/inventory', label: 'Inventory', icon: Package },
   { to: '/sales', label: 'Sales', icon: ShoppingCart },
-  { to: '/import', label: 'Import', icon: FileUp },
+  { to: '/import', label: 'Import', icon: FileUp, ownerOnly: true },
+  { to: '/users', label: 'Users', icon: Users, ownerOnly: true },
 ];
 
 function FestivalToggle() {
@@ -31,7 +33,24 @@ function FestivalToggle() {
   );
 }
 
+function UserMenu() {
+  const { user, logout } = useAuth();
+  if (!user) return null; // e.g. the moment between signing out and the redirect to /login
+  return (
+    <div className="flex items-center gap-2 border-l border-slate-200 pl-3">
+      <div className="hidden text-right leading-tight sm:block">
+        <p className="text-sm font-medium text-slate-700">{user.name}</p>
+        <p className="text-xs text-slate-500 capitalize">{user.role}</p>
+      </div>
+      <button onClick={logout} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-800" title="Sign out" aria-label="Sign out">
+        <LogOut className="size-4" />
+      </button>
+    </div>
+  );
+}
+
 export default function Layout() {
+  const { isOwner } = useAuth();
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur">
@@ -46,7 +65,7 @@ export default function Layout() {
           </div>
 
           <nav className="order-3 flex w-full gap-1 sm:order-none sm:w-auto">
-            {NAV.map(({ to, label, icon: Icon, end }) => (
+            {NAV.filter((item) => isOwner || !item.ownerOnly).map(({ to, label, icon: Icon, end }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -63,8 +82,9 @@ export default function Layout() {
             ))}
           </nav>
 
-          <div className="ml-auto">
+          <div className="ml-auto flex items-center gap-3">
             <FestivalToggle />
+            <UserMenu />
           </div>
         </div>
       </header>

@@ -9,11 +9,13 @@ import { useAsync } from '../hooks/useAsync.js';
 import { useDebounce } from '../hooks/useDebounce.js';
 import { useFestival } from '../hooks/useFestival.jsx';
 import { useToast } from '../hooks/useToast.jsx';
+import { useAuth } from '../hooks/useAuth.jsx';
 import { CATEGORIES, STOCK_FILTERS } from '../utils/constants.js';
 
 export default function InventoryPage() {
   const { festival } = useFestival();
   const toast = useToast();
+  const { isOwner } = useAuth(); // staff see the list but can't change the catalogue
 
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
@@ -63,9 +65,11 @@ export default function InventoryPage() {
           <h1 className="text-xl font-semibold tracking-tight">Inventory</h1>
           <p className="text-sm text-slate-500">Manage SKUs, prices and supplier lead times</p>
         </div>
-        <button onClick={openAdd} className="btn-primary">
-          <Plus className="size-4" /> Add product
-        </button>
+        {isOwner && (
+          <button onClick={openAdd} className="btn-primary">
+            <Plus className="size-4" /> Add product
+          </button>
+        )}
       </div>
 
       <div className="card">
@@ -99,11 +103,11 @@ export default function InventoryPage() {
           <EmptyState
             title={hasFilters ? 'No products match these filters' : 'No products yet'}
             message={hasFilters ? 'Try a different search or clear the filters.' : 'Add your first SKU, or run npm run seed for demo data.'}
-            action={!hasFilters && <button onClick={openAdd} className="btn-primary mt-2"><Plus className="size-4" /> Add product</button>}
+            action={!hasFilters && isOwner && <button onClick={openAdd} className="btn-primary mt-2"><Plus className="size-4" /> Add product</button>}
           />
         ) : (
           <>
-            <ProductTable products={products} onEdit={openEdit} onDelete={setDeleting} />
+            <ProductTable products={products} onEdit={openEdit} onDelete={setDeleting} canEdit={isOwner} />
             <p className="border-t border-slate-200 px-4 py-2.5 text-xs text-slate-500">{products.length} products</p>
           </>
         )}

@@ -12,7 +12,16 @@ const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api',
   timeout: 15000,
   headers: { 'Content-Type': 'application/json' },
+  // Send the httpOnly login cookie with every request. The API's CORS config must
+  // allow this origin with credentials, or the browser drops the cookie.
+  withCredentials: true,
 });
+
+/** Event fired when the API says the session is gone (expired, logged out elsewhere, user deleted). */
+export const UNAUTHORIZED_EVENT = 'kiranaprojector:unauthorized';
+
+// 401s from these calls are expected (checking the session, wrong password), not "session lost"
+const AUTH_PROBES = ['/auth/me', '/auth/login', '/auth/setup'];
 
 api.interceptors.response.use(
   (response) => response.data,
@@ -24,6 +33,9 @@ api.interceptors.response.use(
         error.code === 'ECONNABORTED'
           ? 'The request timed out. Please try again.'
           : 'Cannot reach the KiranaIQ server. Is the API running?';
+    }
+    if (error.response?.status === 401 && !AUTH_PROBES.some((p) => error.config?.url?.startsWith(p))) {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT)); // AuthProvider logs the user out → login page
     }
     const normalized = new Error(message);
     normalized.status = error.response?.status ?? 0;

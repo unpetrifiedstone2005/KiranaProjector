@@ -18,3 +18,6 @@ export const STOCK_STATUS = Object.freeze({
   HEALTHY: 'HEALTHY',
   OVERSTOCKED: 'OVERSTOCKED',
 });
+
+// owner: everything (products, imports, users). staff: view, log sales, receive deliveries.
+export const ROLES = Object.freeze(['owner', 'staff']);

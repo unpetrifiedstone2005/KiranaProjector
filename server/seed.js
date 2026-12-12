@@ -24,6 +24,7 @@ import 'dotenv/config';
 import { connectDB, disconnectDB } from './config/db.js';
 import Product from './models/Product.js';
 import Sale from './models/Sale.js';
+import User from './models/User.js';
 import { addDays, isWeekend, todayInStoreTZ } from './utils/dates.js';
 
 const HISTORY_DAYS = 45;
@@ -177,6 +178,20 @@ async function seed() {
     };
   });
   console.table(summary);
+
+  // Demo logins, created only when the database has no users yet, so re-seeding
+  // never deletes or resets real accounts. Change these passwords for anything public.
+  if (!(await User.exists({}))) {
+    const demo = [
+      { name: 'Shop Owner', email: 'owner@kiranaprojector.local', role: 'owner', password: process.env.SEED_OWNER_PASSWORD || 'owner12345' },
+      { name: 'Counter Staff', email: 'staff@kiranaprojector.local', role: 'staff', password: process.env.SEED_STAFF_PASSWORD || 'staff12345' },
+    ];
+    for (const { password, ...u } of demo) await User.create({ ...u, passwordHash: await User.hashPassword(password) });
+    console.log('Demo logins created:');
+    console.table(demo.map(({ email, role, password }) => ({ email, role, password })));
+  } else {
+    console.log('Users already exist, so no demo logins were created.');
+  }
   console.log(`Seeded ${products.length} products and ${sales.length} sale records (${HISTORY_DAYS} days).`);
 }
 

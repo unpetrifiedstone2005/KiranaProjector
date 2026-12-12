@@ -2,16 +2,22 @@
  * API tests for the daily sales sheet (POST /api/sales/bulk) and CSV import
  * (POST /api/import/products, POST /api/import/sales).
  */
-import { describe, expect, it } from 'vitest';
-import request from 'supertest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../app.js';
 import Product from '../models/Product.js';
 import Sale from '../models/Sale.js';
 import { addDays, toISODate, todayInStoreTZ } from '../utils/dates.js';
-import { useTestDatabase } from './helpers/testDb.js';
+import { loginAs, useTestDatabase } from './helpers/testDb.js';
 
 const app = createApp();
 useTestDatabase();
+
+// Every request goes through an agent logged in as the owner (owners may do everything).
+// Login and role rules themselves are tested in auth.test.js.
+let api;
+beforeAll(async () => {
+  api = await loginAs(app, 'owner');
+});
 
 const daysAgo = (n) => toISODate(addDays(todayInStoreTZ(), -n));
 
@@ -29,7 +35,7 @@ async function makeProduct(overrides = {}) {
   });
 }
 
-const postCsv = (path, csv) => request(app).post(path).set('Content-Type', 'text/csv').send(csv);
+const postCsv = (path, csv) => api.post(path).set('Content-Type', 'text/csv').send(csv);
 
 /* ---------------- daily sales sheet ---------------- */
 
@@ -38,7 +44,7 @@ describe('POST /api/sales/bulk (daily sales sheet)', () => {
     const a = await makeProduct({ skuCode: 'A-1', currentStock: 10, sellingPrice: 25 });
     const b = await makeProduct({ skuCode: 'B-1', currentStock: 5, sellingPrice: 40 });
 
-    const res = await request(app)
+    const res = await api
       .post('/api/sales/bulk')
       .send({ date: daysAgo(1), items: [{ productId: a.id, quantity: 4 }, { productId: b.id, quantity: 2 }] });
 
@@ -52,7 +58,7 @@ describe('POST /api/sales/bulk (daily sales sheet)', () => {
 
   it('merges the same product entered twice', async () => {
     const a = await makeProduct({ currentStock: 10 });
-    const res = await request(app)
+    const res = await api
       .post('/api/sales/bulk')
       .send({ items: [{ productId: a.id, quantity: 3 }, { productId: a.id, quantity: 2 }] });
     expect(res.status).toBe(201);
@@ -64,7 +70,7 @@ describe('POST /api/sales/bulk (daily sales sheet)', () => {
     const ok = await makeProduct({ skuCode: 'OK-1', currentStock: 10 });
     const short = await makeProduct({ skuCode: 'SHORT-1', currentStock: 1 });
 
-    const res = await request(app)
+    const res = await api
       .post('/api/sales/bulk')
       .send({ items: [{ productId: ok.id, quantity: 4 }, { productId: short.id, quantity: 3 }] });
 
@@ -77,11 +83,11 @@ describe('POST /api/sales/bulk (daily sales sheet)', () => {
   });
 
   it('validates the payload', async () => {
-    const empty = await request(app).post('/api/sales/bulk').send({ items: [] });
+    const empty = await api.post('/api/sales/bulk').send({ items: [] });
     expect(empty.status).toBe(400);
 
     const a = await makeProduct();
-    const future = await request(app)
+    const future = await api
       .post('/api/sales/bulk')
       .send({ date: toISODate(addDays(todayInStoreTZ(), 3)), items: [{ productId: a.id, quantity: 1 }] });
     expect(future.status).toBe(400);
@@ -127,7 +133,7 @@ describe('POST /api/import/products', () => {
   });
 
   it('rejects a non-CSV body', async () => {
-    const res = await request(app).post('/api/import/products').send({ not: 'csv' });
+    const res = await api.post('/api/import/products').send({ not: 'csv' });
     expect(res.status).toBe(400);
   });
 });
@@ -147,7 +153,7 @@ describe('POST /api/import/sales', () => {
     expect((await Product.findById(p.id)).currentStock).toBe(5); // history doesn't change today's stock
 
     // createdAt moved back, so all 30 imported days count towards the forecast
-    const product = await request(app).get(`/api/products/${p.id}`);
+    const product = await api.get(`/api/products/${p.id}`);
     expect(product.body.data.forecast).toMatchObject({ observedDays: 30, avgDailyDemand: 10, status: 'CRITICAL_STOCKOUT' });
   });
 
