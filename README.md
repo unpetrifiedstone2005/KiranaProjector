@@ -4,9 +4,6 @@
 
 ![KiranaProjector dashboard](docs/dashboard.png)
 
-**Live demo:** _add link after deployment_ · **Demo logins:** see [Getting started](#2-install-seed-run)
-
----
 
 ## Table of contents
 
